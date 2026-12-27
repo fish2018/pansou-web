@@ -19,6 +19,7 @@ import { getDiskTypeName } from '@/utils/diskTypes';
 
 // 后端健康状态缓存（应用启动时获取一次）
 const backendHealth = ref<HealthStatus | null>(null);
+const managementPlugins = computed(() => backendHealth.value?.management_plugins ?? backendHealth.value?.plugins ?? []);
 
 // 搜索状态
 const loading = ref(false);
@@ -36,10 +37,8 @@ const searchTime = ref<number | undefined>(undefined);
 // 后台更新状态
 const isUpdating = ref(false);
 const updateCount = ref(0);
-const updateTimer = ref<number | null>(null);
-const secondSearchTimeout = ref<number | null>(null);
-const thirdSearchTimeout = ref<number | null>(null);
-const fourthSearchTimeout = ref<number | null>(null);
+let searchGeneration = 0;
+let updateTimeout: number | undefined;
 const lastSearchParams = ref<SearchParams | null>(null);
 const showExportModal = ref(false);
 const navHeaderRef = ref<HTMLElement | null>(null);
@@ -194,103 +193,93 @@ const checkConfig = () => {
 
 // 处理搜索
 const handleSearch = async (params: SearchParams) => {
-  // 停止之前的更新
   stopUpdate();
-
-  // 先保存用户输入的原始参数，不带 refresh
-  lastSearchParams.value = { ...params };
-
-  // 强制刷新: 只影响本次请求参数
-  let innerParams = { ...params };
+  const generation = searchGeneration;
+  const startTime = Date.now();
+  const followUpParams = { ...params };
+  delete followUpParams.refresh;
+  lastSearchParams.value = followUpParams;
+  const firstParams = { ...params };
   if (forceRefreshPending) {
-    innerParams.refresh = true;
+    firstParams.refresh = true;
     forceRefreshPending = false;
   }
 
-  // 标记状态
   hasSearched.value = true;
   isActivelySearching.value = true;
   loading.value = true;
-
-  // 清空之前的搜索结果
   searchResults.total = 0;
   searchResults.mergedResults = {};
   searchTime.value = undefined;
+  updateCount.value = 0;
 
-  const startTime = Date.now();
-
-  // 配置
   const config = checkConfig();
-  const hasChannels = config.channels.length > 0;
   const hasPlugins = config.plugins.length > 0;
+  const fullParams: SearchParams = { ...followUpParams, src: calculateSrcForFullSearch() };
+  const needsFullSearch = firstParams.src === 'tg' && fullParams.src !== 'tg';
+  if (needsFullSearch) {
+    void search(fullParams).catch(error => console.warn('后台预热搜索失败:', error));
+  }
+
+  const applyResponse = (response: SearchResponse) => {
+    updateSearchResults(response);
+    if (searchTime.value === undefined && response.total > 0) {
+      searchTime.value = Date.now() - startTime;
+    }
+  };
+  const finish = () => {
+    searchTime.value ??= Date.now() - startTime;
+    loading.value = false;
+    stopUpdate();
+  };
+
+  const delays = [2000, 3000, 3000];
+  const scheduleUpdate = (delay: number) => {
+    isUpdating.value = true;
+    updateTimeout = window.setTimeout(async () => {
+      updateCount.value += 1;
+      try {
+        const response = await search(fullParams);
+        if (generation !== searchGeneration) return;
+        if (response.sources || response.total >= searchResults.total) {
+          applyResponse(response);
+        }
+        const nextDelay = delays[updateCount.value];
+        if (response.sources) {
+          if (Object.values(response.sources).some(source => source.state === 'running') &&
+            Date.now() - startTime < 45000) {
+            scheduleUpdate(nextDelay ?? 1000);
+            return;
+          }
+        } else if (nextDelay !== undefined) {
+          scheduleUpdate(nextDelay);
+          return;
+        }
+        finish();
+      } catch (error) {
+        if (generation !== searchGeneration) return;
+        console.error('更新搜索结果失败:', error);
+        finish();
+      }
+    }, delay);
+  };
 
   try {
-    // 只用 innerParams，确保 refresh 只传一次
-    const userParams: SearchParams = { ...innerParams };
-    
-    // 如果同时启用了TG和插件，立即发起后台预热搜索（忽略结果）
-    if (hasChannels && hasPlugins) {
-      const preloadParams: SearchParams = { 
-        ...lastSearchParams.value,
-        src: 'all'  // 后台预热搜索使用 all
-      };
-      
-      // 后台预热搜索，仅用于触发后端插件异步缓存，不处理结果
-      search(preloadParams)
-        .catch(error => {
-          console.warn('后台预热搜索失败（不影响主搜索）:', error);
-        });
-    }
-    
-    // 先发起第一次搜索请求（显示结果）
-    search(userParams)
-      .then(firstResponse => {
-        
-        if (firstResponse && firstResponse.total !== undefined) {
-          // 使用第一次搜索结果进行显示
-          updateSearchResults(firstResponse);
-          searchTime.value = Date.now() - startTime;
-          // 第一次搜索完成后，关闭加载状态
-          loading.value = false;
-          
-          // 根据配置决定是否需要后续搜索：
-          // 1. 同时启用tg和plugin：需要第二次、第三次搜索（src=all）
-          // 2. 只启用tg：不需要后续搜索
-          // 3. 只启用plugin：需要第二次、第三次搜索（src=plugin）
-          if (hasPlugins) {
-            // 只要启用了插件，就需要后续搜索（插件是异步的）
-            // 记录第一次搜索完成时间
-            const firstSearchCompleteTime = Date.now();
-            
-            // 开始第二次搜索
-            startSecondAllSearch(firstSearchCompleteTime);
-          } else {
-            // 只有TG或都没有，不需要后续搜索，标记搜索完成
-            isActivelySearching.value = false;
-          }
-        } else {
-          console.error('第一次搜索结果格式不正确:', firstResponse);
-          loading.value = false;
-          isActivelySearching.value = false;
-        }
-      })
-      .catch(error => {
-        console.error('第一次搜索出错:', error);
-        loading.value = false;
-        isActivelySearching.value = false;
-      });
-    
-    // 设置一个超时，确保即使搜索很慢，UI也不会一直处于加载状态
-    setTimeout(() => {
-      if (loading.value) {
-        loading.value = false;
-      }
-    }, 5000); // 5秒后如果还在加载，则关闭加载状态
-    
-  } catch (error) {
-    console.error('搜索初始化出错:', error);
+    const response = await search(firstParams);
+    if (generation !== searchGeneration) return;
+    applyResponse(response);
     loading.value = false;
-    isActivelySearching.value = false;
+    if (needsFullSearch || (response.sources
+      ? Object.values(response.sources).some(source => source.state === 'running')
+      : hasPlugins)) {
+      scheduleUpdate(delays[0]);
+    } else {
+      finish();
+    }
+  } catch (error) {
+    if (generation !== searchGeneration) return;
+    console.error('搜索失败:', error);
+    finish();
   }
 };
 
@@ -739,181 +728,11 @@ const calculateSrcForFullSearch = (): 'all' | 'tg' | 'plugin' => {
   }
 };
 
-// 开始第二次搜索
-const startSecondAllSearch = (firstSearchCompleteTime: number) => {
-  if (!lastSearchParams.value) return;
-  
-  isUpdating.value = true;
-  isActivelySearching.value = true;
-  updateCount.value = 1;
-  
-  // 第二次搜索：根据完整配置设置src
-  const src = calculateSrcForFullSearch();
-  const userParams: SearchParams = { 
-    ...lastSearchParams.value,
-    src: src  // 使用完整配置的src
-  };
-  
-  // 计算需要等待的时间，确保与第一次搜索至少间隔2秒
-  const currentTime = Date.now();
-  const timeElapsedSinceFirstSearch = currentTime - firstSearchCompleteTime;
-  const delayForSecondSearch = Math.max(0, 2000 - timeElapsedSinceFirstSearch);
-  
-  // 执行第二次搜索
-  const executeSecondSearch = async () => {
-    if (!lastSearchParams.value) {
-      stopUpdate();
-      return;
-    }
-    
-    try {
-      const response = await search(userParams);
-      
-      // 更新结果
-      if (response && response.total >= searchResults.total) {
-        updateSearchResults(response);
-      }
-      
-      // 记录第二次搜索完成时间
-      const secondSearchCompleteTime = Date.now();
-      
-      // 开始第三次搜索
-      startThirdAllSearch(secondSearchCompleteTime);
-    } catch (error) {
-      console.error('第二次搜索出错:', error);
-      stopUpdate();
-    }
-  };
-  
-  // 设置定时器，在适当的时间执行第二次搜索
-  secondSearchTimeout.value = window.setTimeout(executeSecondSearch, delayForSecondSearch);
-};
-
-// 开始第三次搜索
-const startThirdAllSearch = (secondSearchCompleteTime: number) => {
-  if (!lastSearchParams.value) return;
-  
-  updateCount.value = 2;
-  
-  // 第三次搜索：根据完整配置设置src
-  const src = calculateSrcForFullSearch();
-  const userParams: SearchParams = { 
-    ...lastSearchParams.value,
-    src: src  // 使用完整配置的src
-  };
-  
-  // 计算需要等待的时间，确保与第二次搜索至少间隔3秒
-  const currentTime = Date.now();
-  const timeElapsedSinceSecondSearch = currentTime - secondSearchCompleteTime;
-  const delayForThirdSearch = Math.max(0, 3000 - timeElapsedSinceSecondSearch);
-  
-  // 执行第三次搜索
-  const executeThirdSearch = async () => {
-    if (!lastSearchParams.value) {
-      stopUpdate();
-      return;
-    }
-    
-    try {
-      const response = await search(userParams);
-      
-      // 更新结果
-      if (response && response.total >= searchResults.total) {
-        updateSearchResults(response);
-      }
-      
-      // 记录第三次搜索完成时间
-      const thirdSearchCompleteTime = Date.now();
-      
-      // 检查是否需要第四次搜索（只有启用插件时才需要）
-      const config = checkConfig();
-      const hasPlugins = config.plugins.length > 0;
-      
-      if (hasPlugins) {
-        // 开始第四次搜索
-        startFourthAllSearch(thirdSearchCompleteTime);
-      } else {
-        // 没有插件，完成所有搜索
-        stopUpdate();
-      }
-    } catch (error) {
-      console.error('第三次搜索出错:', error);
-      stopUpdate();
-    }
-  };
-  
-  // 设置定时器，在适当的时间执行第三次搜索
-  thirdSearchTimeout.value = window.setTimeout(executeThirdSearch, delayForThirdSearch);
-};
-
-// 开始第四次搜索
-const startFourthAllSearch = (thirdSearchCompleteTime: number) => {
-  if (!lastSearchParams.value) return;
-  
-  updateCount.value = 3;
-  
-  // 第四次搜索：根据完整配置设置src
-  const src = calculateSrcForFullSearch();
-  const userParams: SearchParams = { 
-    ...lastSearchParams.value,
-    src: src  // 使用完整配置的src
-  };
-  
-  // 计算需要等待的时间，确保与第三次搜索至少间隔3秒
-  const currentTime = Date.now();
-  const timeElapsedSinceThirdSearch = currentTime - thirdSearchCompleteTime;
-  const delayForFourthSearch = Math.max(0, 3000 - timeElapsedSinceThirdSearch);
-  
-  // 执行第四次搜索
-  const executeFourthSearch = async () => {
-    if (!lastSearchParams.value) {
-      stopUpdate();
-      return;
-    }
-    
-    try {
-      const response = await search(userParams);
-      
-      // 更新结果
-      if (response && response.total >= searchResults.total) {
-        updateSearchResults(response);
-      }
-    } catch (error) {
-      console.error('第四次搜索出错:', error);
-    } finally {
-      // 完成所有搜索，停止更新
-      stopUpdate();
-    }
-  };
-  
-  // 设置定时器，在适当的时间执行第四次搜索
-  fourthSearchTimeout.value = window.setTimeout(executeFourthSearch, delayForFourthSearch);
-};
-
 // 停止后台更新
 const stopUpdate = () => {
-  // 清除所有定时器
-  if (updateTimer.value) {
-    clearInterval(updateTimer.value);
-    updateTimer.value = null;
-  }
-  
-  if (secondSearchTimeout.value) {
-    clearTimeout(secondSearchTimeout.value);
-    secondSearchTimeout.value = null;
-  }
-  
-  if (thirdSearchTimeout.value) {
-    clearTimeout(thirdSearchTimeout.value);
-    thirdSearchTimeout.value = null;
-  }
-  
-  if (fourthSearchTimeout.value) {
-    clearTimeout(fourthSearchTimeout.value);
-    fourthSearchTimeout.value = null;
-  }
-  
-  // 标记搜索已结束
+  searchGeneration += 1;
+  window.clearTimeout(updateTimeout);
+  updateTimeout = undefined;
   isUpdating.value = false;
   isActivelySearching.value = false;
 };
@@ -1002,7 +821,7 @@ const handleLogout = async () => {
 const checkQQPDPlugin = () => {
   try {
     // 1. 检查后端是否支持QQPD（使用缓存的健康状态）
-    const backendSupportsQQPD = backendHealth.value?.plugins?.includes('qqpd') || false;
+    const backendSupportsQQPD = managementPlugins.value.includes('qqpd');
     
     // 2. 如果后端不支持，直接隐藏
     if (!backendSupportsQQPD) {
@@ -1037,7 +856,7 @@ const checkQQPDPlugin = () => {
 const checkGyingPlugin = () => {
   try {
     // 1. 检查后端是否支持Gying（使用缓存的健康状态）
-    const backendSupportsGying = backendHealth.value?.plugins?.includes('gying') || false;
+    const backendSupportsGying = managementPlugins.value.includes('gying');
     
     // 2. 如果后端不支持，直接隐藏
     if (!backendSupportsGying) {
@@ -1071,7 +890,7 @@ const checkGyingPlugin = () => {
 // 检查盘链插件是否启用
 const checkPanlianPlugin = () => {
   try {
-    const backendSupportsPanlian = backendHealth.value?.plugins?.includes('panlian') || false;
+    const backendSupportsPanlian = managementPlugins.value.includes('panlian');
 
     if (!backendSupportsPanlian) {
       isPanlianEnabled.value = false;
@@ -1100,7 +919,7 @@ const checkPanlianPlugin = () => {
 // 检查Weibo插件是否启用
 const checkWeiboPlugin = () => {
   try {
-    const backendSupportsWeibo = backendHealth.value?.plugins?.includes('weibo') || false;
+    const backendSupportsWeibo = managementPlugins.value.includes('weibo');
     
     if (!backendSupportsWeibo) {
       isWeiboEnabled.value = false;
@@ -1129,7 +948,7 @@ const checkWeiboPlugin = () => {
 // 检查蜗牛插件是否启用
 const checkWoniuPlugin = () => {
   try {
-    const backendSupportsWoniu = backendHealth.value?.plugins?.includes('woniu') || false;
+    const backendSupportsWoniu = managementPlugins.value.includes('woniu');
 
     if (!backendSupportsWoniu) {
       isWoniuEnabled.value = false;
@@ -1398,7 +1217,7 @@ onUnmounted(() => {
       <!-- 账号管理中心页面 -->
       <div v-else-if="currentPage === 'accounts'" class="accounts-page">
         <AccountCenter 
-          :backend-health="backendHealth"
+          :management-plugins="managementPlugins"
           @navigate="handleAccountNavigate"
         />
       </div>

@@ -61,6 +61,7 @@ export interface HealthStatus {
   plugins_enabled: boolean;
   plugin_count: number;
   plugins: string[];
+  management_plugins?: string[];
   channels: string[];
   auth_enabled?: boolean;
 }

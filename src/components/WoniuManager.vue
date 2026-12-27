@@ -239,8 +239,14 @@ const handleLogin = async () => {
       showAlertMessage(response.message || '登录失败', 'error')
     }
   } catch (error: any) {
-    console.error('登录失败:', error)
-    showAlertMessage(error.response?.data?.message || '登录失败', 'error')
+    const message = error.response?.data?.message
+    if (typeof message === 'string' && message) {
+      showAlertMessage(message, 'error')
+    } else if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
+      showAlertMessage('登录请求超时，请稍后重试', 'error')
+    } else {
+      showAlertMessage('登录请求失败，请检查 PanSou 后端连接', 'error')
+    }
   } finally {
     loggingIn.value = false
   }
@@ -324,6 +330,7 @@ const handleTestSearch = async () => {
       }
     } else {
       showAlertMessage(response.message || '搜索失败', 'error')
+      await loadStatus()
     }
   } catch (error: any) {
     console.error('搜索失败:', error)

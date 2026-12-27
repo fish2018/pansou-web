@@ -27,6 +27,17 @@ docker-compose up -d
 docker-compose logs -f
 ```
 
+### 连接 Rust 后端
+
+在相邻的 `pansour` 目录执行 `docker compose up -d --build`，Rust API 使用 8888 端口。然后在本目录启动前端。
+
+```sh
+npm ci
+npm run dev -- --strictPort
+```
+
+打开 <http://localhost:3000>。Vite 默认将 API 和账号管理请求转发到 `http://localhost:8888`。后端在另一台机器时，可通过 `VITE_API_BASE_URL` 设置其 8888 地址。上面的一体化镜像仍会启动镜像内的 Go 后端。
+
 ## 支持架构
 
 镜像支持以下CPU架构：

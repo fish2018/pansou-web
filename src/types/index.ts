@@ -36,6 +36,7 @@ export interface SearchResponse {
   total: number;
   results: ResultItem[];
   merged_by_type: MergedResults;
+  sources?: Record<string, { state: string }>;
 }
 
 // 健康状态类型

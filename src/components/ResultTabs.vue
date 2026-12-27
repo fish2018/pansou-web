@@ -230,13 +230,11 @@ const resetInspectionQueue = () => {
     clearTimeout(flushTimer);
     flushTimer = null;
   }
-  pendingHealthMap.value = {};
-  inFlightKeys.clear();
   currentViewToken.value = `${activeTab.value || 'empty'}-${Date.now()}`;
 };
 
 const scheduleFlush = () => {
-  if (flushTimer || !detectionSettings.value.enabled) return;
+  if (flushTimer || inFlightKeys.size > 0 || !detectionSettings.value.enabled) return;
 
   flushTimer = window.setTimeout(() => {
     flushTimer = null;
@@ -364,7 +362,6 @@ watch(
           activeTab.value = availableTypes[0] || '';
         }
         updateCurrentTabData();
-        resetInspectionQueue();
       });
     } else {
       // 当没有结果时，清空当前数据

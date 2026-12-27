@@ -6,7 +6,6 @@ import GyingIcon from '@/components/icons/GyingIcon.vue'
 import PanlianIcon from '@/components/icons/PanlianIcon.vue'
 import WeiboIcon from '@/components/icons/WeiboIcon.vue'
 import WoniuIcon from '@/components/icons/WoniuIcon.vue'
-import type { HealthStatus } from '@/api'
 import {
   DEFAULT_GYING_BASE_URL,
   GYING_BASE_URL_STORAGE_KEY,
@@ -15,7 +14,7 @@ import {
 
 // 定义Props
 interface Props {
-  backendHealth: HealthStatus | null
+  managementPlugins: string[]
 }
 
 const props = defineProps<Props>()
@@ -48,23 +47,23 @@ const woniuAccountCount = computed(() => woniuAccounts.value.length)
 
 // 检查服务是否启用
 const isQQPDEnabled = computed(() => {
-  return props.backendHealth?.plugins?.includes('qqpd') || false
+  return props.managementPlugins.includes('qqpd')
 })
 
 const isGyingEnabled = computed(() => {
-  return props.backendHealth?.plugins?.includes('gying') || false
+  return props.managementPlugins.includes('gying')
 })
 
 const isPanlianEnabled = computed(() => {
-  return props.backendHealth?.plugins?.includes('panlian') || false
+  return props.managementPlugins.includes('panlian')
 })
 
 const isWeiboEnabled = computed(() => {
-  return props.backendHealth?.plugins?.includes('weibo') || false
+  return props.managementPlugins.includes('weibo')
 })
 
 const isWoniuEnabled = computed(() => {
-  return props.backendHealth?.plugins?.includes('woniu') || false
+  return props.managementPlugins.includes('woniu')
 })
 
 // 加载账号状态
