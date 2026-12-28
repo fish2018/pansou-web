@@ -45,6 +45,7 @@ export interface SearchParams {
   plugins?: string;
   channels?: string;
   cloud_types?: string;
+  validity?: 'all' | 'valid_or_unknown' | 'valid';
   ext?: string;
 }
 

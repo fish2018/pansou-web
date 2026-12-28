@@ -2,10 +2,24 @@ import type {
   DetectionSettings,
   LinkHealthRecord,
   LinkHealthState,
+  MergedResults,
 } from '@/types';
 
 export const DETECTION_SETTINGS_STORAGE_KEY = 'pansou_detection_settings';
-export const LINK_HEALTH_CACHE_STORAGE_KEY = 'pansou_link_health_cache';
+export const LINK_HEALTH_CACHE_STORAGE_KEY = 'pansou_link_health_cache_v6';
+
+export const supportedDetectionDiskTypes: ReadonlySet<string> = new Set([
+  'baidu',
+  'quark',
+  'aliyun',
+  'uc',
+  'guangya',
+  'tianyi',
+  '123',
+  'xunlei',
+  '115',
+  'mobile',
+]);
 
 const DEFAULT_DETECTION_SETTINGS: DetectionSettings = {
   enabled: false,
@@ -13,9 +27,7 @@ const DEFAULT_DETECTION_SETTINGS: DetectionSettings = {
 
 const CACHE_LIMIT = 300;
 
-type LinkHealthCacheMap = Record<string, LinkHealthRecord>;
-
-const trimValue = (value: string) => value.trim();
+export type LinkHealthCacheMap = Record<string, LinkHealthRecord>;
 
 export const getDefaultDetectionSettings = (): DetectionSettings => ({
   ...DEFAULT_DETECTION_SETTINGS,
@@ -39,22 +51,8 @@ export const persistDetectionSettings = (settings: DetectionSettings) => {
   localStorage.setItem(DETECTION_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
 };
 
-export const buildHealthCacheKey = (diskType: string, url: string) => {
-  return `health:${diskType}:${normalizeDetectionUrl(url)}`;
-};
-
-export const normalizeDetectionUrl = (url: string) => {
-  const value = trimValue(url);
-  if (!value) return '';
-
-  try {
-    const parsed = new URL(value);
-    parsed.hash = '';
-    parsed.hostname = parsed.hostname.toLowerCase();
-    return parsed.toString();
-  } catch {
-    return value;
-  }
+export const buildHealthCacheKey = (diskType: string, url: string, password = '') => {
+  return JSON.stringify([diskType, url.trim(), password]);
 };
 
 const getStateTtl = (state: LinkHealthState) => {
@@ -81,6 +79,7 @@ export const buildHealthRecord = (
     normalized_url?: string;
     checked_at?: number;
     expires_at?: number;
+    validity?: LinkHealthRecord['validity'];
   }
 ): LinkHealthRecord => {
   const checkedAt = options?.checked_at ?? Date.now();
@@ -92,6 +91,7 @@ export const buildHealthRecord = (
     checked_at: checkedAt,
     expires_at: expiresAt,
     normalized_url: options?.normalized_url,
+    validity: options?.validity,
   };
 };
 
@@ -113,10 +113,11 @@ export const persistLinkHealthCache = (cache: LinkHealthCacheMap) => {
     .sort((a, b) => (b[1]?.checked_at ?? 0) - (a[1]?.checked_at ?? 0))
     .slice(0, CACHE_LIMIT);
 
-  localStorage.setItem(
-    LINK_HEALTH_CACHE_STORAGE_KEY,
-    JSON.stringify(Object.fromEntries(entries))
-  );
+  try {
+    localStorage.setItem(LINK_HEALTH_CACHE_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+  } catch (error) {
+    console.warn('无法保存链接检测缓存:', error);
+  }
 };
 
 export const pruneExpiredHealthCache = (cache: LinkHealthCacheMap) => {
@@ -132,27 +133,23 @@ export const pruneExpiredHealthCache = (cache: LinkHealthCacheMap) => {
   return next;
 };
 
-export const getCachedLinkHealth = (diskType: string, url: string) => {
-  const cache = pruneExpiredHealthCache(loadLinkHealthCache());
-  const key = buildHealthCacheKey(diskType, url);
-  const record = cache[key];
-
-  if (!record) {
-    persistLinkHealthCache(cache);
-    return null;
+export const filterInvalidLinks = (results: MergedResults, cache: LinkHealthCacheMap, now: number) => {
+  const visible: MergedResults = {};
+  let nextExpiry = Infinity;
+  for (const [diskType, items] of Object.entries(results)) {
+    const links = items.filter((item) => {
+      const record = cache[buildHealthCacheKey(diskType, item.url, item.password)];
+      const checked = record?.validity;
+      const supplied = item.validity;
+      const latest = checked && record.expires_at > now && record.checked_at > (supplied?.checked_at ?? -1)
+        ? checked
+        : supplied;
+      const expiresAt = latest?.expires_at ?? 0;
+      if (latest?.status !== 'invalid' || expiresAt <= now) return true;
+      nextExpiry = Math.min(nextExpiry, expiresAt);
+      return false;
+    });
+    if (links.length) visible[diskType] = links;
   }
-
-  persistLinkHealthCache(cache);
-  return record;
-};
-
-export const saveCachedLinkHealth = (
-  diskType: string,
-  url: string,
-  record: LinkHealthRecord
-) => {
-  const cache = pruneExpiredHealthCache(loadLinkHealthCache());
-  const key = buildHealthCacheKey(diskType, url);
-  cache[key] = record;
-  persistLinkHealthCache(cache);
+  return { visible, nextExpiry };
 };

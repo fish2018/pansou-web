@@ -1,4 +1,4 @@
-export const DEFAULT_GYING_BASE_URL = 'https://www.gying.net'
+export const DEFAULT_GYING_BASE_URL = 'https://教父.com'
 export const GYING_BASE_URL_STORAGE_KEY = 'gying_base_url'
 
 const normalizeStoredBaseURL = (baseURL: string | null | undefined) => {

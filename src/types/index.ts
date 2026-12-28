@@ -24,6 +24,7 @@ export interface MergedResultItem {
   note: string;
   datetime?: string;
   source?: string;  // 数据来源（频道或插件名称）
+  validity?: LinkValidity;
 }
 
 // 按网盘类型合并的结果
@@ -36,7 +37,8 @@ export interface SearchResponse {
   total: number;
   results: ResultItem[];
   merged_by_type: MergedResults;
-  sources?: Record<string, { state: string }>;
+  pending_sources?: number;
+  sources?: Record<string, { state: string; pending?: number }>;
 }
 
 // 健康状态类型
@@ -145,6 +147,13 @@ export interface LinkHealthRecord {
   checked_at: number;
   expires_at: number;
   normalized_url?: string;
+  validity?: LinkValidity;
+}
+
+export interface LinkValidity {
+  status: 'valid' | 'invalid' | 'unknown';
+  checked_at?: number;
+  expires_at?: number;
 }
 
 export interface LinkCheckItem {
@@ -162,6 +171,7 @@ export interface LinkCheckResult {
   cache_hit: boolean;
   checked_at: number;
   expires_at: number;
+  validity?: LinkValidity;
 }
 
 export interface LinkCheckResponse {

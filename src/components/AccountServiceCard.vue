@@ -7,7 +7,7 @@ interface Props {
   iconComponent?: Component
   iconEmoji?: string
   name: string
-  description: string
+  description?: string
   accountCount: number
   enabled: boolean
   statusText?: string
@@ -55,7 +55,7 @@ const openExternalLink = (e: MouseEvent) => {
             </svg>
           </button>
         </div>
-        <p class="service-description">{{ description }}</p>
+        <p v-if="description" class="service-description">{{ description }}</p>
         <div class="service-status">
           <span v-if="accountCount > 0" class="status-active">
             已登录 {{ accountCount }} 个账号

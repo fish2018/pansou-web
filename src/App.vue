@@ -16,6 +16,8 @@ import WeiboManager from '@/components/WeiboManager.vue';
 import WoniuManager from '@/components/WoniuManager.vue';
 import ExportResultsModal from '@/components/ExportResultsModal.vue';
 import { getDiskTypeName } from '@/utils/diskTypes';
+import { filterInvalidLinks, loadLinkHealthCache, persistLinkHealthCache, pruneExpiredHealthCache } from '@/utils/linkDetection';
+import type { LinkHealthCacheMap } from '@/utils/linkDetection';
 
 // 后端健康状态缓存（应用启动时获取一次）
 const backendHealth = ref<HealthStatus | null>(null);
@@ -30,6 +32,27 @@ const searchResults = reactive<{
   total: 0,
   mergedResults: {}
 });
+const validity = ref<'all' | 'valid_or_unknown'>('valid_or_unknown');
+const healthCache = ref(pruneExpiredHealthCache(loadLinkHealthCache()));
+const validityTime = ref(Date.now());
+const filteredLinks = computed(() => validity.value === 'all'
+  ? { visible: searchResults.mergedResults, nextExpiry: Infinity }
+  : filterInvalidLinks(searchResults.mergedResults, healthCache.value, validityTime.value));
+const displayedResults = computed(() => filteredLinks.value.visible);
+const displayedTotal = computed(() => Object.values(displayedResults.value)
+  .reduce((total, items) => total + items.length, 0));
+
+watch(() => filteredLinks.value.nextExpiry, (expiry, _, onCleanup) => {
+  if (!Number.isFinite(expiry)) return;
+  const timer = window.setTimeout(() => { validityTime.value = Date.now(); }, Math.max(0, expiry - Date.now()));
+  onCleanup(() => window.clearTimeout(timer));
+});
+
+const updateLinkHealth = (records: LinkHealthCacheMap) => {
+  validityTime.value = Date.now();
+  healthCache.value = { ...pruneExpiredHealthCache(healthCache.value), ...records };
+  persistLinkHealthCache(healthCache.value);
+};
 
 // 搜索时间
 const searchTime = ref<number | undefined>(undefined);
@@ -62,17 +85,9 @@ const hasSearched = ref(false);
 // 是否正在进行后台搜索（包括初始搜索和后续更新）
 const isActivelySearching = ref(false);
 const hasExportableResults = computed(() => {
-  return Object.values(searchResults.mergedResults || {}).some(items => Array.isArray(items) && items.length > 0);
+  return displayedTotal.value > 0;
 });
-const exportableDiskTypes = computed(() => {
-  return Object.keys(searchResults.mergedResults || {}).filter(key => {
-    const items = searchResults.mergedResults[key];
-    return Array.isArray(items) && items.length > 0;
-  });
-});
-
-// 强制刷新逻辑
-let forceRefreshPending = false;
+const exportableDiskTypes = computed(() => Object.keys(displayedResults.value));
 
 // 当前页面状态
 const currentPage = ref<'search' | 'status' | 'docs' | 'accounts' | 'qqpd' | 'gying' | 'panlian' | 'weibo' | 'woniu'>('search');
@@ -162,35 +177,6 @@ const initBackendHealth = async () => {
   }
 };
 
-// 检查配置（优先使用用户设置，否则使用后端默认缓存）
-const checkConfig = () => {
-  try {
-    const savedChannels = localStorage.getItem('pansou_channels');
-    const savedPlugins = localStorage.getItem('pansou_plugins');
-    
-    // 如果用户已手动设置，使用用户设置
-    if (savedChannels !== null || savedPlugins !== null) {
-      return {
-        channels: savedChannels ? JSON.parse(savedChannels) : [],
-        plugins: savedPlugins ? JSON.parse(savedPlugins) : []
-      };
-    }
-    
-    // 如果用户未设置，使用缓存的后端配置
-    if (backendHealth.value) {
-      return {
-        channels: backendHealth.value.channels || [],
-        plugins: backendHealth.value.plugins || []
-      };
-    }
-    
-    return { channels: [], plugins: [] };
-  } catch (err) {
-    console.error('检查配置失败:', err);
-    return { channels: [], plugins: [] };
-  }
-};
-
 // 处理搜索
 const handleSearch = async (params: SearchParams) => {
   stopUpdate();
@@ -199,11 +185,6 @@ const handleSearch = async (params: SearchParams) => {
   const followUpParams = { ...params };
   delete followUpParams.refresh;
   lastSearchParams.value = followUpParams;
-  const firstParams = { ...params };
-  if (forceRefreshPending) {
-    firstParams.refresh = true;
-    forceRefreshPending = false;
-  }
 
   hasSearched.value = true;
   isActivelySearching.value = true;
@@ -213,19 +194,9 @@ const handleSearch = async (params: SearchParams) => {
   searchTime.value = undefined;
   updateCount.value = 0;
 
-  const config = checkConfig();
-  const hasPlugins = config.plugins.length > 0;
-  const fullParams: SearchParams = { ...followUpParams, src: calculateSrcForFullSearch() };
-  const needsFullSearch = firstParams.src === 'tg' && fullParams.src !== 'tg';
-  if (needsFullSearch) {
-    void search(fullParams).catch(error => console.warn('后台预热搜索失败:', error));
-  }
-
-  const applyResponse = (response: SearchResponse) => {
+  const showResults = (response: SearchResponse) => {
     updateSearchResults(response);
-    if (searchTime.value === undefined && response.total > 0) {
-      searchTime.value = Date.now() - startTime;
-    }
+    if (response.total > 0) searchTime.value ??= Date.now() - startTime;
   };
   const finish = () => {
     searchTime.value ??= Date.now() - startTime;
@@ -233,60 +204,71 @@ const handleSearch = async (params: SearchParams) => {
     stopUpdate();
   };
 
-  const delays = [2000, 3000, 3000];
-  const scheduleUpdate = (delay: number) => {
-    isUpdating.value = true;
-    updateTimeout = window.setTimeout(async () => {
-      updateCount.value += 1;
-      try {
-        const response = await search(fullParams);
-        if (generation !== searchGeneration) return;
-        if (response.sources || response.total >= searchResults.total) {
-          applyResponse(response);
-        }
-        const nextDelay = delays[updateCount.value];
-        if (response.sources) {
-          if (Object.values(response.sources).some(source => source.state === 'running') &&
-            Date.now() - startTime < 45000) {
-            scheduleUpdate(nextDelay ?? 1000);
-            return;
-          }
-        } else if (nextDelay !== undefined) {
-          scheduleUpdate(nextDelay);
-          return;
-        }
-        finish();
-      } catch (error) {
-        if (generation !== searchGeneration) return;
-        console.error('更新搜索结果失败:', error);
-        finish();
-      }
-    }, delay);
+  // 给缓存命中的全量响应留出时间，慢查询才需要 TG 预览。
+  let receivedFull = false;
+  const previewTG = async () => {
+    try {
+      const response = await search({ ...followUpParams, src: 'tg' });
+      if (generation !== searchGeneration || receivedFull || !response.total) return;
+      loading.value = false;
+      showResults(response);
+    } catch (error) {
+      if (generation === searchGeneration) console.warn('TG 搜索失败:', error);
+    }
   };
+  const firstSearch = search(params);
+  let preview: Promise<void> | undefined;
+  const canPreview = params.src === 'all' && params.channels && params.plugins;
+  const previewTimer = canPreview ? window.setTimeout(() => {
+    if (generation === searchGeneration) preview = previewTG();
+  }, 150) : undefined;
 
-  try {
-    const response = await search(firstParams);
-    if (generation !== searchGeneration) return;
-    applyResponse(response);
-    loading.value = false;
-    if (needsFullSearch || (response.sources
-      ? Object.values(response.sources).some(source => source.state === 'running')
-      : hasPlugins)) {
-      scheduleUpdate(delays[0]);
-    } else {
+  // 每次收到全量响应后再计时，给后台采集和缓存写入留出时间。
+  const delays = [2000, 3000, 3000];
+  const receiveResults = async (request: Promise<SearchResponse>) => {
+    try {
+      const response = await request;
+      window.clearTimeout(previewTimer);
+      if (generation !== searchGeneration) return;
+      receivedFull = true;
+      loading.value = false;
+      showResults(response);
+
+      // 已结束的 partial 也能命中缓存。旧版后端缺少来源状态时沿用原有补查次数。
+      const sources = Object.values(response.sources ?? {});
+      const pending = response.pending_sources !== undefined
+        ? response.pending_sources > 0
+        : sources.length > 0
+          ? sources.some(source => source.state === 'running' || (source.pending ?? 0) > 0)
+          : Boolean(params.plugins);
+      const delay = delays[updateCount.value];
+      if (!pending || delay === undefined || Date.now() - startTime + delay >= 45000) {
+        finish();
+        return;
+      }
+      isUpdating.value = true;
+      updateTimeout = window.setTimeout(() => {
+        if (generation !== searchGeneration) return;
+        updateCount.value += 1;
+        void receiveResults(search(followUpParams));
+      }, delay);
+    } catch (error) {
+      window.clearTimeout(previewTimer);
+      if (generation !== searchGeneration) return;
+      if (request === firstSearch && canPreview) await (preview ?? previewTG());
+      if (generation !== searchGeneration) return;
+      console.error('搜索失败:', error);
       finish();
     }
-  } catch (error) {
-    if (generation !== searchGeneration) return;
-    console.error('搜索失败:', error);
-    finish();
-  }
+  };
+  await receiveResults(firstSearch);
 };
 
-// 搜索完成处理
-const handleSearchComplete = () => {
-  // 只处理UI相关的状态，不影响搜索流程
-};
+watch(validity, (value) => {
+  const params = lastSearchParams.value;
+  if (!hasSearched.value || !params || params.validity === value) return;
+  void handleSearch({ ...params, validity: value });
+});
 
 // 应用关键词过滤（后端filter参数已经处理，这里保留作为备用）
 const applyKeywordFilter = (results: any, filterStr: string) => {
@@ -345,6 +327,7 @@ const applyKeywordFilter = (results: any, filterStr: string) => {
 // 更新搜索结果
 const updateSearchResults = (response: SearchResponse) => {
   if (!response) return;
+  validityTime.value = Date.now();
   
   searchResults.total = response.total || 0;
   
@@ -512,7 +495,7 @@ const buildExportRows = () => {
   const rows: FullExportRow[] = [];
   const selectedSet = new Set((exportSettings.value.selectedDiskTypes || []).filter(Boolean));
 
-  Object.entries(searchResults.mergedResults || {}).forEach(([diskTypeKey, items]) => {
+  Object.entries(displayedResults.value).forEach(([diskTypeKey, items]) => {
     if (!Array.isArray(items)) return;
     if (!exportSettings.value.allDiskTypesSelected && !selectedSet.has(diskTypeKey)) return;
 
@@ -581,7 +564,7 @@ const buildJsonExportContent = (rows: FullExportRow[]) => {
 
   const meta = {
     keyword: lastSearchParams.value?.kw || '',
-    total: searchResults.total,
+    total: displayedTotal.value,
     exportedAt: new Date().toISOString(),
     fields: [...selectedFields, 'url', 'password'],
     groupedByDiskType: true,
@@ -705,28 +688,6 @@ watch(
   },
   { deep: true }
 );
-
-// 根据配置计算第二次、第三次搜索的src参数
-const calculateSrcForFullSearch = (): 'all' | 'tg' | 'plugin' => {
-  try {
-    const config = checkConfig();
-    const hasChannels = config.channels.length > 0;
-    const hasPlugins = config.plugins.length > 0;
-    
-    // 根据完整配置决定src
-    if (hasChannels && hasPlugins) {
-      return 'all';     // 都有，使用all（第一次已用tg，现在搜索全部）
-    } else if (!hasChannels && hasPlugins) {
-      return 'plugin';  // 只有插件
-    } else if (hasChannels && !hasPlugins) {
-      return 'tg';      // 只有TG频道（理论上不应该走到这里，因为只有TG时不会有后续搜索）
-    }
-    return 'all';       // 默认
-  } catch (err) {
-    console.error('计算src参数失败:', err);
-    return 'all';
-  }
-};
 
 // 停止后台更新
 const stopUpdate = () => {
@@ -997,11 +958,8 @@ const handleConfigSaved = () => {
 
 // 强制刷新处理
 const handleForceRefresh = () => {
-  if (loading.value) return;
-  forceRefreshPending = true;
-  // 复用handleSearch最近一次参数
-  if (lastSearchParams.value) {
-    handleSearch({ ...lastSearchParams.value });
+  if (!loading.value && lastSearchParams.value) {
+    handleSearch({ ...lastSearchParams.value, refresh: true });
   }
 };
 
@@ -1150,17 +1108,18 @@ onUnmounted(() => {
         <!-- 搜索表单 -->
         <div class="search-form-block mb-6">
           <SearchForm 
+            v-model:validity="validity"
             :backend-health="backendHealth"
+            :loading="loading"
             @search="handleSearch" 
-            @search-complete="handleSearchComplete"
           />
         </div>
         
         <!-- 搜索统计 -->
         <div v-if="hasSearched || loading" class="search-stats-block mb-6">
           <SearchStats 
-            :total="searchResults.total || 0" 
-            :mergedResults="searchResults.mergedResults || {}" 
+            :total="displayedTotal"
+            :mergedResults="displayedResults"
             :loading="loading"
             :searchTime="searchTime"
             :isUpdating="isUpdating"
@@ -1186,7 +1145,9 @@ onUnmounted(() => {
           } : undefined"
         >
           <ResultTabs 
-            :mergedResults="searchResults.mergedResults || {}" 
+            :mergedResults="displayedResults"
+            :health-cache="healthCache"
+            @link-health="updateLinkHealth"
             :loading="loading"
             :hasSearched="hasSearched"
             :isActivelySearching="isActivelySearching"
@@ -1195,7 +1156,7 @@ onUnmounted(() => {
 
         <ExportResultsModal
           :visible="showExportModal"
-          :total="searchResults.total || 0"
+          :total="displayedTotal"
           :settings="exportSettings"
           :available-disk-types="exportableDiskTypes"
           @close="closeExportModal"

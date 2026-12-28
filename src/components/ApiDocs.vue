@@ -770,6 +770,7 @@ import HeartbeatIcon from '@/components/icons/HeartbeatIcon.vue';
 import BookIcon from '@/components/icons/BookIcon.vue';
 import LivenessPanel from '@/components/LivenessPanel.vue';
 import FilterIcon from '@/components/icons/FilterIcon.vue';
+import { supportedDetectionDiskTypes } from '@/utils/linkDetection';
 
 // 当前激活的选项卡
 const activeTab = ref('search');
@@ -838,7 +839,7 @@ const healthResponseFields = [
 
 const checkParams = [
   { name: 'items', type: 'object[]', required: true, description: '待检测链接数组，至少提供一项' },
-  { name: 'items[].disk_type', type: 'string', required: true, description: '网盘类型，如 baidu、quark、xunlei、115、mobile（仅已接入检测的类型）' },
+  { name: 'items[].disk_type', type: 'string', required: true, description: '支持检测的网盘类型有 ' + Array.from(supportedDetectionDiskTypes).join('、') },
   { name: 'items[].url', type: 'string', required: true, description: '完整分享链接' },
   { name: 'items[].password', type: 'string', required: false, description: '提取码，未拼接进链接时可传' },
   { name: 'proxy_url', type: 'string', required: false, description: '请求级代理地址，位于请求根节点，支持 http://、https://、socks5://、socks5h://' },
@@ -876,7 +877,7 @@ const cloudTypes = [
 ];
 
 const detectableCloudTypes = cloudTypes.filter((type) =>
-  ['baidu', 'aliyun', 'quark', 'tianyi', 'uc', 'mobile', '115', 'xunlei', '123'].includes(type.id)
+  supportedDetectionDiskTypes.has(type.id)
 );
 
 // 搜索表单数据

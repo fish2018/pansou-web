@@ -722,7 +722,7 @@ const copyHashToClipboard = async () => {
                 <label class="block text-sm font-medium mb-2">自定义域名</label>
                 <Input
                   v-model="baseURLInput"
-                  placeholder="例如: https://www.gying.net"
+                  placeholder="例如: https://教父.com"
                   @keyup.enter="handleSaveBaseURL"
                 />
               </div>

@@ -5,7 +5,6 @@ import { inspectVisibleLinks } from '@/api';
 import type {
   DetectionSettings,
   LinkCheckItem,
-  LinkHealthRecord,
   LinkHealthState,
   MergedResults,
   MergedResultItem,
@@ -15,10 +14,8 @@ import {
   buildHealthCacheKey,
   buildHealthRecord,
   loadDetectionSettings,
-  loadLinkHealthCache,
-  persistLinkHealthCache,
-  pruneExpiredHealthCache,
-  saveCachedLinkHealth,
+  supportedDetectionDiskTypes,
+  type LinkHealthCacheMap,
 } from '@/utils/linkDetection';
 
 const props = defineProps<{
@@ -26,7 +23,9 @@ const props = defineProps<{
   loading: boolean;
   hasSearched: boolean;
   isActivelySearching: boolean;
+  healthCache: LinkHealthCacheMap;
 }>();
+const emit = defineEmits<{ 'link-health': [records: LinkHealthCacheMap] }>();
 
 // 当前激活的标签
 const activeTab = ref('');
@@ -50,21 +49,8 @@ const listPasswordFeedbackKey = ref('');
 const listPasswordFeedbackStatus = ref<'idle' | 'success' | 'error'>('idle');
 const listPasswordFeedbackTimer = ref<number | null>(null);
 const detectionSettings = ref<DetectionSettings>(loadDetectionSettings());
-const healthCache = ref<Record<string, LinkHealthRecord>>({});
 const pendingHealthMap = ref<Record<string, true>>({});
 const currentViewToken = ref('');
-
-const supportedDetectionDiskTypes = new Set([
-  'baidu',
-  'quark',
-  'aliyun',
-  'uc',
-  'tianyi',
-  '123',
-  'xunlei',
-  '115',
-  'mobile'
-]);
 
 let visibilityObserver: IntersectionObserver | null = null;
 let flushTimer: number | null = null;
@@ -96,22 +82,12 @@ const showInitialState = computed(() => {
   return !hasResults.value && !props.hasSearched;
 });
 
-const hydrateHealthCache = () => {
-  const nextCache = pruneExpiredHealthCache(loadLinkHealthCache());
-  healthCache.value = nextCache;
-  persistLinkHealthCache(nextCache);
-};
-
 const reloadDetectionSettings = () => {
   detectionSettings.value = loadDetectionSettings();
 };
 
-const getHealthStateKey = (diskType: string, url: string) => {
-  return buildHealthCacheKey(diskType, url);
-};
-
-const getLinkHealthRecord = (diskType: string, url: string) => {
-  const key = getHealthStateKey(diskType, url);
+const getLinkHealthRecord = (diskType: string, item: MergedResultItem) => {
+  const key = buildHealthCacheKey(diskType, item.url, item.password);
 
   if (pendingHealthMap.value[key]) {
     return buildHealthRecord('pending', {
@@ -120,16 +96,22 @@ const getLinkHealthRecord = (diskType: string, url: string) => {
     });
   }
 
-  return healthCache.value[key] || null;
+  const cached = props.healthCache[key];
+  const validity = item.validity;
+  if (validity && validity.status !== 'unknown' && (validity.expires_at ?? 0) > Date.now()
+    && (validity.checked_at ?? 0) >= (cached?.checked_at ?? 0)) {
+    return buildHealthRecord(validity.status === 'valid' ? 'ok' : 'bad', validity);
+  }
+  return cached && cached.expires_at > Date.now() ? cached : null;
 };
 
 const getIndicatorState = (item: MergedResultItem): LinkHealthState => {
   if (!activeTab.value) return 'idle';
-  return getLinkHealthRecord(activeTab.value, item.url)?.state || 'idle';
+  return getLinkHealthRecord(activeTab.value, item)?.state || 'idle';
 };
 
 const getIndicatorTitle = (item: MergedResultItem) => {
-  const record = getLinkHealthRecord(activeTab.value, item.url);
+  const record = getLinkHealthRecord(activeTab.value, item);
   if (!record) return '未检测';
 
   const labelMap: Record<LinkHealthState, string> = {
@@ -164,7 +146,7 @@ const getIndicatorClass = (item: MergedResultItem) => {
 
 const getHealthPriority = (item: MergedResultItem) => {
   const state = activeTab.value
-    ? getLinkHealthRecord(activeTab.value, item.url)?.state || 'idle'
+    ? getLinkHealthRecord(activeTab.value, item)?.state || 'idle'
     : 'idle';
 
   switch (state) {
@@ -242,14 +224,6 @@ const scheduleFlush = () => {
   }, 220);
 };
 
-const saveHealthResult = (diskType: string, url: string, record: LinkHealthRecord) => {
-  saveCachedLinkHealth(diskType, url, record);
-  healthCache.value = {
-    ...healthCache.value,
-    [getHealthStateKey(diskType, url)]: record
-  };
-};
-
 const flushInspectionQueue = async () => {
   if (!detectionSettings.value.enabled || queuedItems.size === 0) return;
 
@@ -267,16 +241,22 @@ const flushInspectionQueue = async () => {
   try {
     const response = await inspectVisibleLinks(items, currentViewToken.value);
 
-    response.results.forEach((result) => {
-      const record = buildHealthRecord(result.state, {
+    const records: LinkHealthCacheMap = {};
+    response.results.forEach((result, index) => {
+      const entry = batchEntries[index];
+      if (!entry || entry[1].url !== result.url || entry[1].disk_type !== result.disk_type) return;
+      const state = result.validity?.status === 'unknown' && result.state === 'bad'
+        ? 'uncertain'
+        : result.state;
+      records[entry[0]] = buildHealthRecord(state, {
         summary: result.summary,
         normalized_url: result.normalized_url,
         checked_at: result.checked_at,
-        expires_at: result.expires_at
+        expires_at: result.expires_at,
+        validity: result.validity
       });
-
-      saveHealthResult(result.disk_type, result.url, record);
     });
+    emit('link-health', records);
   } catch (error) {
     const fallbackRecord = buildHealthRecord('uncertain', {
       summary: '检测服务暂不可用',
@@ -284,9 +264,7 @@ const flushInspectionQueue = async () => {
       expires_at: Date.now() + 5 * 60 * 1000
     });
 
-    items.forEach((item) => {
-      saveHealthResult(item.disk_type, item.url, fallbackRecord);
-    });
+    emit('link-health', Object.fromEntries(batchEntries.map(([key]) => [key, fallbackRecord])));
     console.error('链接检测失败:', error);
   } finally {
     clearPendingForKeys(batchEntries.map(([key]) => key));
@@ -301,11 +279,10 @@ const queueItemInspection = (item: MergedResultItem) => {
   if (!detectionSettings.value.enabled || !activeTab.value) return;
   if (!supportedDetectionDiskTypes.has(activeTab.value)) return;
 
-  const key = getHealthStateKey(activeTab.value, item.url);
+  const key = buildHealthCacheKey(activeTab.value, item.url, item.password);
   if (queuedItems.has(key) || inFlightKeys.has(key)) return;
 
-  const cached = healthCache.value[key];
-  if (cached && cached.expires_at > Date.now()) return;
+  if (getLinkHealthRecord(activeTab.value, item)) return;
 
   queuedItems.set(key, {
     disk_type: activeTab.value,
@@ -402,10 +379,7 @@ watch(
     activeTab.value,
     detectionSettings.value.enabled,
     Object.keys(pendingHealthMap.value).sort().join('|'),
-    Object.entries(healthCache.value)
-      .map(([key, record]) => `${key}:${record.state}:${record.checked_at}`)
-      .sort()
-      .join('|')
+    props.healthCache,
   ],
   () => {
     if (!activeTab.value) return;
@@ -644,7 +618,6 @@ watch(detailItem, (newVal) => {
 });
 
 onMounted(() => {
-  hydrateHealthCache();
   reloadDetectionSettings();
   window.addEventListener('keydown', handleKeydown);
   window.addEventListener('storage', reloadDetectionSettings);

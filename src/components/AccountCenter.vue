@@ -273,7 +273,6 @@ const navigateToService = (service: 'qqpd' | 'gying' | 'panlian' | 'weibo' | 'wo
         <AccountServiceCard
           :icon-component="WoniuIcon"
           name="蜗牛"
-          description="用户名密码登录，抓取蜗牛 I 4K 的网盘链接"
           :account-count="woniuAccountCount"
           :enabled="isWoniuEnabled"
           :status-text="woniuStatusText"

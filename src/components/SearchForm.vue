@@ -7,19 +7,23 @@ import { Button, Input, Icons } from '@/components/ui';
 import FilterIcon from '@/components/icons/FilterIcon.vue';
 
 const keyword = ref('');
-const loading = ref(false);
 const showAdvanced = ref(false);
+const validityOptions = [
+  { value: 'all', label: '全部' },
+  { value: 'valid_or_unknown', label: '忽略失效' },
+] as const;
+const validity = defineModel<(typeof validityOptions)[number]['value']>('validity', { required: true });
 const includeKeywords = ref('');
 const excludeKeywords = ref('');
 
 // 接收后端健康状态作为 props
 const props = defineProps<{
   backendHealth: HealthStatus | null;
+  loading: boolean;
 }>();
 
 const emit = defineEmits<{
   (e: 'search', params: SearchParams): void;
-  (e: 'searchComplete'): void;
 }>();
 
 // 从配置中加载用户设置和后端默认配置
@@ -62,12 +66,11 @@ const loadUserConfig = () => {
   }
 };
 
-const handleSearch = () => {
-  if (!keyword.value.trim()) {
+const handleSearch = (event?: KeyboardEvent | MouseEvent) => {
+  if (event && 'repeat' in event && (event.repeat || event.isComposing)) return;
+  if (props.loading || !keyword.value.trim()) {
     return;
   }
-  
-  loading.value = true;
   
   // 加载配置（用户设置或后端默认缓存）
   const userConfig = loadUserConfig();
@@ -76,15 +79,9 @@ const handleSearch = () => {
   const hasChannels = userConfig.channels && userConfig.channels.length > 0;
   const hasPlugins = userConfig.plugins && userConfig.plugins.length > 0;
   
-  // 根据搜索逻辑决定第一次搜索的src参数：
-  // 1. 如果同时启用了tg和plugin，第一次只搜索tg
-  // 2. 如果只启用了tg，搜索tg
-  // 3. 如果只启用了plugin，搜索plugin
-  // 4. 如果都没有，使用all（兜底）
+  // 父组件优先请求 all，响应较慢时再请求 tg 预览。
   let src: 'all' | 'tg' | 'plugin' = 'all';
-  if (hasChannels && hasPlugins) {
-    src = 'tg';  // 同时启用，第一次只搜索tg（快速）
-  } else if (hasChannels && !hasPlugins) {
+  if (hasChannels && !hasPlugins) {
     src = 'tg';  // 只启用tg
   } else if (!hasChannels && hasPlugins) {
     src = 'plugin';  // 只启用plugin
@@ -93,7 +90,8 @@ const handleSearch = () => {
   const params: SearchParams = {
     kw: keyword.value,
     res: 'merge',
-    src: src
+    src: src,
+    validity: validity.value
   };
   
   // 添加用户配置的参数
@@ -124,12 +122,6 @@ const handleSearch = () => {
   }
   
   emit('search', params);
-  
-  // 2秒后重置loading状态
-  setTimeout(() => {
-    loading.value = false;
-    // 不再触发searchComplete事件
-  }, 2000);
 };
 </script>
 
@@ -147,7 +139,7 @@ const handleSearch = () => {
               :class="[
                 'advanced-toggle-left',
                 showAdvanced && 'active',
-                (includeKeywords.trim() || excludeKeywords.trim()) && 'has-filter'
+                (validity === 'all' || includeKeywords.trim() || excludeKeywords.trim()) && 'has-filter'
               ]"
               title="高级筛选"
             >
@@ -184,6 +176,21 @@ const handleSearch = () => {
       <Transition name="slide-down">
         <div v-if="showAdvanced" class="advanced-panel">
           <div class="advanced-content">
+            <div class="filter-input-group">
+              <span id="search-validity-label" class="label-text">链接状态</span>
+              <div class="validity-segments" role="group" aria-labelledby="search-validity-label" aria-describedby="search-validity-hint">
+                <button
+                  v-for="option in validityOptions"
+                  :key="option.value"
+                  type="button"
+                  :aria-pressed="validity === option.value"
+                  @click="validity = option.value"
+                >
+                  {{ option.label }}
+                </button>
+              </div>
+              <p id="search-validity-hint" class="label-hint">忽略失效时，只排除已确认失效的链接。</p>
+            </div>
             <!-- 包含关键词 -->
             <div class="filter-input-group">
               <label class="filter-label">
@@ -350,6 +357,42 @@ const handleSearch = () => {
   font-weight: 500;
   color: hsl(var(--foreground));
   font-size: 0.875rem;
+}
+
+.validity-segments {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-self: flex-start;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+  background: hsl(var(--muted));
+}
+
+.validity-segments button {
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 5px;
+  color: hsl(var(--muted-foreground));
+  font-size: 0.875rem;
+}
+
+.validity-segments button[aria-pressed='true'] {
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.validity-segments button:focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 1px;
+}
+
+.validity-segments button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 /* 关键词输入 */
@@ -549,4 +592,4 @@ const handleSearch = () => {
     white-space: nowrap;
   }
 }
-</style> 
+</style>
