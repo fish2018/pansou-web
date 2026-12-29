@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import * as gyingApi from '@/api/gying'
-import type { GyingStatus, GyingSearchResult } from '@/types/gying'
+import type { GyingStatus, GyingSearchResult, GyingCaptcha } from '@/types/gying'
 import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
 import Input from '@/components/ui/Input.vue'
@@ -196,6 +196,19 @@ const loginUsername = ref<string>('')
 const loginPassword = ref<string>('')
 const loggingIn = ref(false)
 
+// 图形验证码（按顺序点选字符）
+const captcha = ref<GyingCaptcha | null>(null)
+const captchaPoints = ref<{ x: number; y: number }[]>([])
+const captchaSubmitting = ref(false)
+const captchaError = ref('')
+
+const resetCaptcha = () => {
+  captcha.value = null
+  captchaPoints.value = []
+  captchaError.value = ''
+  captchaSubmitting.value = false
+}
+
 // ============================================================
 // 计算属性
 // ============================================================
@@ -341,6 +354,13 @@ const handleLogin = async () => {
       loginPassword.value.trim()
     )
     
+    if (response.success && response.data?.captcha_required && response.data.captcha) {
+      captcha.value = response.data.captcha
+      captchaPoints.value = []
+      captchaError.value = ''
+      return
+    }
+
     if (response.success) {
       showAlertMessage('登录成功！', 'success')
       // 登录成功后重新加载状态
@@ -366,6 +386,102 @@ const handleLogin = async () => {
   } finally {
     loggingIn.value = false
   }
+}
+
+// ============================================================
+// 图形验证码交互
+// ============================================================
+
+const captchaScale = 1
+
+const handleCaptchaRefresh = async () => {
+  if (!currentHash.value || captchaSubmitting.value) return
+
+  try {
+    const response = await gyingApi.refreshCaptcha(currentHash.value)
+    if (response.success && response.data?.captcha) {
+      captcha.value = response.data.captcha
+      captchaPoints.value = []
+      captchaError.value = ''
+    } else {
+      showAlertMessage(response.message || '刷新验证码失败', 'error')
+    }
+  } catch (error) {
+    console.error('刷新验证码失败:', error)
+    showAlertMessage('刷新验证码失败', 'error')
+  }
+}
+
+const handleCaptchaCanvasClick = async (event: MouseEvent) => {
+  const target = event.currentTarget as HTMLElement
+  if (!captcha.value || captchaSubmitting.value) return
+  if (captchaPoints.value.length >= captcha.value.text_img.length) return
+
+  const rect = target.getBoundingClientRect()
+  const scaleX = captcha.value.width / rect.width
+  const scaleY = captcha.value.height / rect.height
+  const x = Math.round((event.clientX - rect.left) * scaleX)
+  const y = Math.round((event.clientY - rect.top) * scaleY)
+
+  captchaPoints.value = [...captchaPoints.value, { x, y }]
+  captchaError.value = ''
+
+  if (captchaPoints.value.length === captcha.value.text_img.length) {
+    await submitCaptchaPoints()
+  }
+}
+
+const submitCaptchaPoints = async () => {
+  if (!currentHash.value || !captcha.value || captchaSubmitting.value) return
+
+  const info = [
+    captchaPoints.value.map(p => `${p.x},${p.y}`).join('-'),
+    Math.round(captcha.value.width * captchaScale),
+    Math.round(captcha.value.height * captchaScale)
+  ].join(';')
+
+  captchaSubmitting.value = true
+  captchaError.value = ''
+
+  try {
+    const response = await gyingApi.submitCaptcha(currentHash.value, info)
+
+    if (response.success && response.data?.captcha_required && response.data.captcha) {
+      // 点选错误或站点又要求验证码，换一张继续点
+      captcha.value = response.data.captcha
+      captchaPoints.value = []
+      captchaError.value = response.message || '验证码未通过，请重试'
+      captchaSubmitting.value = false
+      return
+    }
+
+    if (response.success) {
+      resetCaptcha()
+      showAlertMessage('登录成功！', 'success')
+      await loadStatus()
+      loginPassword.value = ''
+    } else {
+      captchaError.value = response.message || '验证码校验失败'
+      captchaSubmitting.value = false
+    }
+  } catch (error: any) {
+    console.error('验证码提交失败:', error)
+    captchaError.value = error.response?.data?.message || '验证码校验失败'
+    captchaSubmitting.value = false
+  }
+}
+
+// 重新登录：先清掉旧会话，再展示登录表单（登录时可能需要人工验证码）
+const handleRelogin = async () => {
+  if (!currentHash.value) return
+  try {
+    await gyingApi.logout(currentHash.value)
+  } catch (error) {
+    console.error('清除旧会话失败:', error)
+  }
+  resetCaptcha()
+  loginPassword.value = ''
+  await loadStatus()
 }
 
 const handleLogout = async () => {
@@ -510,6 +626,54 @@ const copyHashToClipboard = async () => {
 
 <template>
   <div class="gying-manager">
+    <!-- 图形验证码弹窗：由人工按顺序点选字符 -->
+    <div v-if="captcha" class="captcha-mask">
+      <div class="captcha-dialog">
+        <div class="captcha-dialog-head">
+          <h3>请依次点击</h3>
+          <button
+            type="button"
+            class="captcha-refresh-btn"
+            :disabled="captchaSubmitting"
+            @click="handleCaptchaRefresh"
+          >
+            换一张
+          </button>
+        </div>
+        <div class="captcha-title-row">
+          <template v-for="(glyph, idx) in captcha.text_img" :key="idx">
+            <span class="captcha-glyph">
+              <img :src="glyph" alt="" />
+              <em v-if="idx < captchaPoints.length" class="captcha-done">✓</em>
+            </span>
+            <span v-if="idx < captcha.text_img.length - 1" class="captcha-sep">、</span>
+          </template>
+        </div>
+        <div class="captcha-imgbox">
+          <img
+            :src="captcha.img"
+            :width="captcha.width"
+            :height="captcha.height"
+            alt="验证码"
+            draggable="false"
+            @click="handleCaptchaCanvasClick"
+          />
+          <span
+            v-for="(pt, idx) in captchaPoints"
+            :key="idx"
+            class="captcha-point"
+            :style="{ left: pt.x + 'px', top: pt.y + 'px' }"
+          >{{ idx + 1 }}</span>
+        </div>
+        <p class="captcha-tip">
+          {{ captchaError || (captchaSubmitting ? '验证中...' : '按上方字符顺序点击图片中的对应位置') }}
+        </p>
+        <button type="button" class="captcha-close" :disabled="captchaSubmitting" @click="resetCaptcha">
+          取消
+        </button>
+      </div>
+    </div>
+
     <!-- Alert提示 -->
     <Transition name="slide-fade">
       <div v-if="showAlert" :class="['alert', `alert-${alertType}`]">
@@ -778,9 +942,14 @@ const copyHashToClipboard = async () => {
                   </div>
                 </div>
                 
-                <Button @click="handleLogout" variant="outline" class="w-full" size="sm">
-                  退出登录
-                </Button>
+                <div class="space-y-2">
+                  <Button @click="handleRelogin" variant="outline" class="w-full" size="sm">
+                    重新登录
+                  </Button>
+                  <Button @click="handleLogout" variant="outline" class="w-full" size="sm">
+                    退出登录
+                  </Button>
+                </div>
               </div>
               
               <!-- 未登录 -->
@@ -1025,6 +1194,142 @@ const copyHashToClipboard = async () => {
 .slide-fade-leave-to {
   transform: translateX(20px);
   opacity: 0;
+}
+
+/* 图形验证码弹窗 */
+.captcha-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(4px);
+}
+
+.captcha-dialog {
+  width: 414px;
+  max-width: calc(100vw - 32px);
+  padding: 16px;
+  border-radius: 12px;
+  background: hsl(var(--background));
+  border: 1px solid hsl(var(--border));
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+}
+
+.captcha-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.captcha-dialog-head h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.captcha-refresh-btn {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+}
+
+.captcha-refresh-btn:hover:not(:disabled) {
+  border-color: hsl(var(--primary));
+  color: hsl(var(--primary));
+}
+
+.captcha-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 0;
+  font-size: 14px;
+}
+
+.captcha-glyph {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.captcha-glyph img {
+  height: 24px;
+}
+
+.captcha-done {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
+  font-size: 18px;
+  color: #059669;
+}
+
+.captcha-sep {
+  color: hsl(var(--muted-foreground));
+}
+
+.captcha-imgbox {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: crosshair;
+  user-select: none;
+}
+
+.captcha-imgbox img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.captcha-point {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  margin-left: -14px;
+  margin-top: -14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(5, 150, 105, 0.85);
+  border: 2px solid #fff;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.captcha-tip {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 12px;
+  color: hsl(var(--muted-foreground));
+}
+
+.captcha-close {
+  margin-top: 10px;
+  width: 100%;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--background));
+  color: hsl(var(--muted-foreground));
+  font-size: 13px;
 }
 
 /* 用户卡片 */

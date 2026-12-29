@@ -103,6 +103,34 @@ export const login = async (hash: string, username: string, password: string): P
 }
 
 /**
+ * 刷新待完成登录的图形验证码
+ * @param hash 用户专属hash
+ */
+export const refreshCaptcha = async (hash: string): Promise<GyingLoginResponse> => {
+  const response = await gyingApi.post<GyingLoginResponse>(`/${hash}`, {
+    action: 'captcha_refresh'
+  }, {
+    timeout: GYING_LONG_TIMEOUT
+  })
+  return response.data
+}
+
+/**
+ * 提交人工点选的图形验证码
+ * @param hash 用户专属hash
+ * @param info 点选信息，格式 "x,y-x,y;width;height"
+ */
+export const submitCaptcha = async (hash: string, info: string): Promise<GyingLoginResponse> => {
+  const response = await gyingApi.post<GyingLoginResponse>(`/${hash}`, {
+    action: 'captcha_submit',
+    info
+  }, {
+    timeout: GYING_LONG_TIMEOUT
+  })
+  return response.data
+}
+
+/**
  * 退出登录
  * @param hash 用户专属hash
  */
@@ -169,6 +197,8 @@ export default {
   getConfig,
   updateConfig,
   login,
+  refreshCaptcha,
+  submitCaptcha,
   logout,
   testSearch,
   getHashByUsername

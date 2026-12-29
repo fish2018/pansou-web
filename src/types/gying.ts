@@ -32,11 +32,22 @@ export interface GyingConfigResponse extends GyingBaseResponse {
   }
 }
 
+// 图形验证码（按顺序点击 text_img 中字符在 img 底图上的位置）
+export interface GyingCaptcha {
+  img: string
+  type: string
+  text_img: string[]
+  width: number
+  height: number
+}
+
 // 登录响应
 export interface GyingLoginResponse extends GyingBaseResponse {
   data: {
-    status: string
-    username: string
+    status?: string
+    username?: string
+    captcha_required?: boolean
+    captcha?: GyingCaptcha
   }
 }
 
