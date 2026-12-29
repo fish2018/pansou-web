@@ -24,6 +24,7 @@ const backendHealth = ref<HealthStatus | null>(null);
 const managementPlugins = computed(() => backendHealth.value?.management_plugins ?? backendHealth.value?.plugins ?? []);
 
 // 搜索状态
+const searchKeyword = ref('');
 const loading = ref(false);
 const searchResults = reactive<{
   total: number;
@@ -1062,14 +1063,15 @@ onUnmounted(() => {
     <!-- 主要内容区域 -->
     <main
       ref="mainContentRef"
-      class="main-content container mx-auto px-4 py-8 flex-1"
-      :class="{ 'search-main': currentPage === 'search' }"
+      class="main-content container mx-auto px-4 pb-8 flex-1"
+      :class="{ 'search-main': currentPage === 'search', 'pt-8': currentPage !== 'docs' }"
     >
       <!-- 搜索页面 -->
       <div v-if="currentPage === 'search'" class="search-page">
         <!-- 搜索表单 -->
         <div class="search-form-block mb-6">
           <SearchForm 
+            v-model:keyword="searchKeyword"
             v-model:validity="validity"
             :backend-health="backendHealth"
             :loading="loading"
@@ -1176,7 +1178,12 @@ onUnmounted(() => {
         <div class="flex items-center justify-center gap-4 text-sm text-muted-foreground">
           <span>© {{ new Date().getFullYear() }}-{{ new Date().getFullYear() + 10 }}</span>
           <a href="https://dm.xueximeng.com/" target="_blank" rel="noopener noreferrer" class="hover:text-foreground transition-colors">美漫资源共建</a>
-          <a href="/report.html" target="_blank" rel="noopener noreferrer" class="hover:text-foreground transition-colors">实时监控</a>
+          <a href="https://t.me/webhtv" target="_blank" rel="noopener noreferrer"
+             aria-label="Telegram @webhtv" title="Telegram @webhtv" class="hover:text-foreground transition-colors">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true">
+              <path d="M12 0a12 12 0 1 0 0 24 12 12 0 0 0 0-24ZM5.43 11.87c3.5-1.53 5.83-2.53 7-3.02 3.33-1.38 4.02-1.62 4.47-1.63.1 0 .32.02.47.14.12.1.16.24.17.34.02.1.04.32.02.49-.18 1.9-.96 6.5-1.36 8.62-.17.9-.5 1.2-.82 1.23-.7.07-1.22-.46-1.9-.91-1.05-.69-1.64-1.12-2.66-1.79-1.18-.78-.42-1.21.26-1.91.18-.19 3.25-2.98 3.31-3.24.01-.03.02-.15-.06-.21-.08-.07-.19-.05-.28-.03-.12.03-1.8 1.14-5.06 3.34-.48.33-.91.49-1.3.48-.43-.01-1.25-.24-1.86-.44-.76-.25-1.36-.38-1.31-.8.02-.22.32-.44.91-.66Z" />
+            </svg>
+          </a>
           <a href="https://github.com/fish2018" target="_blank" rel="noopener noreferrer" class="hover:text-foreground transition-colors">
             <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 16 16">
               <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>

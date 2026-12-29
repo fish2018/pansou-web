@@ -14,6 +14,7 @@ import {
   buildHealthCacheKey,
   buildHealthRecord,
   loadDetectionSettings,
+  resolveLinkHealth,
   supportedDetectionDiskTypes,
   type LinkHealthCacheMap,
 } from '@/utils/linkDetection';
@@ -96,13 +97,7 @@ const getLinkHealthRecord = (diskType: string, item: MergedResultItem) => {
     });
   }
 
-  const cached = props.healthCache[key];
-  const validity = item.validity;
-  if (validity && validity.status !== 'unknown' && (validity.expires_at ?? 0) > Date.now()
-    && (validity.checked_at ?? 0) >= (cached?.checked_at ?? 0)) {
-    return buildHealthRecord(validity.status === 'valid' ? 'ok' : 'bad', validity);
-  }
-  return cached && cached.expires_at > Date.now() ? cached : null;
+  return resolveLinkHealth(diskType, item, props.healthCache[key], Date.now());
 };
 
 const getIndicatorState = (item: MergedResultItem): LinkHealthState => {
@@ -119,12 +114,14 @@ const getIndicatorTitle = (item: MergedResultItem) => {
     pending: '检测中',
     ok: '链接有效',
     bad: '链接失效',
-    locked: '需要提取码',
+    locked: '缺少提取码',
     unsupported: '暂不支持检测',
     uncertain: '检测结果不确定'
   };
 
-  return record.summary ? `${labelMap[record.state]}: ${record.summary}` : labelMap[record.state];
+  const label = labelMap[record.state];
+  if (record.state === 'locked' || !record.summary || record.summary === label) return label;
+  return `${label}：${record.summary}`;
 };
 
 const shouldShowIndicator = (item: MergedResultItem) => {

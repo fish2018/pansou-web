@@ -1,37 +1,5 @@
 <template>
   <div class="api-docs">
-    <div class="docs-header">
-      <h1 class="docs-title">PanSou API 文档</h1>
-      <p class="docs-subtitle">网盘资源搜索API服务</p>
-    </div>
-
-    <!-- API概览 -->
-    <div class="api-overview">
-      <div class="overview-card">
-        <div class="card-icon">🔍</div>
-        <div class="card-content">
-          <h3>搜索API</h3>
-          <p>强大的网盘资源搜索接口</p>
-          <span class="endpoint">/api/search</span>
-        </div>
-      </div>
-      <div class="overview-card">
-        <div class="card-icon">🏥</div>
-        <div class="card-content">
-          <h3>健康检查</h3>
-          <p>检查服务运行状态</p>
-          <span class="endpoint">/api/health</span>
-        </div>
-      </div>
-      <div class="overview-card">
-        <div class="card-icon">🧪</div>
-        <div class="card-content">
-          <h3>链接检测</h3>
-          <p>检测网盘分享链接当前是否有效</p>
-          <span class="endpoint">/api/check/links</span>
-        </div>
-      </div>
-    </div>
 
     <!-- 导航选项卡 -->
     <div class="api-tabs">
@@ -1463,78 +1431,8 @@ const copyToClipboard = async (text: string) => {
 .api-docs {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 2rem;
+  padding: 1rem 2rem 2rem;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-}
-
-.docs-header {
-  text-align: center;
-  margin-bottom: 3rem;
-}
-
-.docs-title {
-  font-size: 3rem;
-  font-weight: 700;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-  margin-bottom: 1rem;
-}
-
-.docs-subtitle {
-  font-size: 1.25rem;
-  color: hsl(var(--muted-foreground));
-  margin: 0;
-}
-
-.api-overview {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 2rem;
-  margin-bottom: 3rem;
-}
-
-.overview-card {
-  display: flex;
-  align-items: center;
-  padding: 2rem;
-  background: hsl(var(--card));
-  border: 1px solid hsl(var(--border));
-  border-radius: 12px;
-  transition: all 0.3s ease;
-}
-
-.overview-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 8px 25px rgba(37, 99, 235, 0.15);
-  border-color: #93c5fd;
-}
-
-.card-icon {
-  font-size: 3rem;
-  margin-right: 1.5rem;
-}
-
-.card-content h3 {
-  font-size: 1.5rem;
-  font-weight: 600;
-  margin: 0 0 0.5rem 0;
-  color: hsl(var(--foreground));
-}
-
-.card-content p {
-  color: hsl(var(--muted-foreground));
-  margin: 0 0 0.75rem 0;
-}
-
-.endpoint {
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
-  color: hsl(var(--accent-foreground));
-  padding: 0.25rem 0.75rem;
-  border-radius: 6px;
-  font-family: 'Monaco', 'Menlo', monospace;
-  font-size: 0.875rem;
 }
 
 .api-tabs {
@@ -1580,13 +1478,11 @@ const copyToClipboard = async (text: string) => {
 
 .tab-button:hover {
   color: hsl(var(--foreground));
-  background: hsl(var(--muted) / 0.3);
 }
 
 .tab-button.tab-active {
   color: #2563eb;
   border-bottom-color: #2563eb;
-  background: rgba(37, 99, 235, 0.05);
 }
 
 .tab-icon {
@@ -2317,11 +2213,7 @@ const copyToClipboard = async (text: string) => {
 /* 响应式设计 */
 @media (max-width: 768px) {
   .api-docs {
-    padding: 1rem;
-  }
-  
-  .docs-title {
-    font-size: 2rem;
+    padding: 0 1rem 1rem;
   }
   
   /* 移动端tab优化：只显示图标 */

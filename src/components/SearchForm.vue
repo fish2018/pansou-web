@@ -6,7 +6,7 @@ import type { FilterConfig } from '@/types';
 import { Button, Input, Icons } from '@/components/ui';
 import FilterIcon from '@/components/icons/FilterIcon.vue';
 
-const keyword = ref('');
+const keyword = defineModel<string>('keyword', { required: true });
 const showAdvanced = ref(false);
 const advancedToggle = ref<HTMLButtonElement | null>(null);
 const advancedPanel = ref<HTMLElement | null>(null);

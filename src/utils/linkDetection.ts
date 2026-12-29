@@ -2,6 +2,7 @@ import type {
   DetectionSettings,
   LinkHealthRecord,
   LinkHealthState,
+  MergedResultItem,
   MergedResults,
 } from '@/types';
 
@@ -51,8 +52,59 @@ export const persistDetectionSettings = (settings: DetectionSettings) => {
   localStorage.setItem(DETECTION_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
 };
 
+// 提取码验证逻辑更新后，按网盘重新检测旧记录。
+const checkScopes = new Map([
+  ['aliyun', 'aliyun/share-password'],
+  ['tianyi', 'tianyi/access-code'],
+]);
+
 export const buildHealthCacheKey = (diskType: string, url: string, password = '') => {
-  return JSON.stringify([diskType, url.trim(), password]);
+  const scope = checkScopes.get(diskType) ?? diskType;
+  return JSON.stringify([scope, url.trim(), password]);
+};
+
+const hasExtractionCode = (diskType: string, item: MergedResultItem) => {
+  if (item.password?.trim()) return true;
+  if (!item.url.includes('?') && !item.url.includes('#')) return false;
+  let url: URL;
+  try {
+    url = new URL(item.url);
+  } catch {
+    return false;
+  }
+  // 天翼的 code 是分享 ID。
+  if (diskType === '115' && /[#?&]password=[^&#]+/.test(url.hash)) return true;
+  for (const [name, value] of url.searchParams) {
+    if (!value.trim()) continue;
+    if (name === 'code' && diskType !== 'tianyi') return true;
+    if (['pwd', 'password', 'passcode', 'accessCode', 'pass_code'].includes(name)) return true;
+  }
+  return false;
+};
+
+export const resolveLinkHealth = (
+  diskType: string,
+  item: MergedResultItem,
+  cached: LinkHealthRecord | undefined,
+  now: number,
+): LinkHealthRecord | null => {
+  const validity = item.validity;
+  if (validity && validity.status !== 'unknown' && (validity.expires_at ?? 0) > now
+    && (validity.checked_at ?? 0) >= (cached?.checked_at ?? 0)) {
+    return buildHealthRecord(validity.status === 'valid' ? 'ok' : 'bad', validity);
+  }
+  if (!cached || cached.expires_at <= now) return null;
+  if (cached.state !== 'locked' || !hasExtractionCode(diskType, item)) return cached;
+
+  // 已带码但未通过验证时，保留错误原因，避免误报缺码或链接失效。
+  const summary = cached.summary?.trim();
+  return {
+    ...cached,
+    state: 'uncertain',
+    summary: !summary || /^(需要|请输入)(提取码|访问码|密码)$/.test(summary)
+      ? '已提供提取码，未能确认是否有效'
+      : summary,
+  };
 };
 
 const getStateTtl = (state: LinkHealthState) => {
