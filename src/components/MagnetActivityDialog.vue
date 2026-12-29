@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue';
 import { magnetStatus, inspectMagnets } from '@/api';
 import type { MagnetActivity, MagnetMode, MagnetRequest, MagnetStatus, MergedResultItem } from '@/types';
-import { magnetKey, activityLabel, reasonLabel } from '@/utils/magnetActivity';
+import { magnetKey, activityLabel, reasonLabel, routeLabel } from '@/utils/magnetActivity';
 
 const props = defineProps<{ items: MergedResultItem[]; mode: MagnetMode; now: number }>();
 const emit = defineEmits<{
@@ -19,7 +19,7 @@ const requests = props.items.map<MagnetRequest>(item => ({
 }));
 const approved = computed(() => rows.value.flatMap(({ activity, activity_plan }, index) => {
   if (!activity_plan || (activity.expires_at && activity.expires_at > props.now)) return [];
-  if (activity_plan.route !== 'direct-v4' || !activity_plan.revision || !activity_plan.targets?.length ||
+  if (!activity_plan.revision || !activity_plan.targets?.length ||
     activity_plan.targets.length > 2 || !activity_plan.targets.every(t => t.operator && t.transport === 'https')) return [];
   return [{ index, request: { ...requests[index], activity_plan } }];
 }));
@@ -43,6 +43,8 @@ onMounted(async () => {
     const results = await magnetStatus(requests, controller.signal);
     if (controller.signal.aborted) return;
     if (results?.length !== requests.length || results.some(r => !r.activity)) throw new Error();
+    const routes = new Set(results.flatMap(r => r.activity_plan ? [r.activity_plan.route] : []));
+    if (routes.size > 1 || [...routes].some(route => !routeLabel(route))) throw new Error();
     apply(results);
     phase.value = 'ready';
   } catch {
@@ -85,7 +87,7 @@ onUnmounted(() => controller.abort());
       <div class="panel">
         <h3 id="magnet-title">磁力活跃度<span v-if="items.length > 1"> · {{ items.length }} 条</span></h3>
         <div role="status">
-          <p v-if="phase === 'reading'">正在读取缓存与查询权限…</p>
+          <p v-if="phase === 'reading'">正在读取缓存和查询范围…</p>
           <p v-else-if="phase === 'error'">未能获取结果，请关闭后重试。</p>
           <p v-else-if="phase === 'checking'">正在查询做种统计…</p>
           <p v-else-if="phase === 'done'">已更新查询结果</p>
@@ -115,8 +117,9 @@ onUnmounted(() => controller.abort());
           </li>
         </ol>
         <p v-if="phase === 'ready' && approved.length" class="notice">
-          {{ mode === 'public' ? '允许查询公共 Tracker，包括原链接未列出的服务。' : '仅查原链接列出的已批准 Tracker。' }}
-          服务器将通过 HTTPS 直连 {{ operators }}，对方可见资源哈希、同批关联和服务器出口 IP。每条最多查两处，发现做种即停。
+          {{ routeLabel(approved[0].request.activity_plan.route) }} {{ operators }}（HTTPS）。
+          {{ mode === 'public' ? '可能查询原链接未列出的公共 Tracker。' : '只查原链接列出的 Tracker。' }}
+          对方可见同批资源哈希及出口 IP。
         </p>
         <p class="hint">只查计数，不下载文件或种子。报告有种不保证能下完，零节点也不代表失效。</p>
         <footer>

@@ -1,4 +1,4 @@
-import type { MagnetActivity, MergedResultItem } from '@/types';
+import type { ActivityPlan, MagnetActivity, MergedResultItem } from '@/types';
 
 export const magnetKey = (item: MergedResultItem) =>
   JSON.stringify([item.source, item.url, item.password || '']);
@@ -52,10 +52,16 @@ export function visibleMagnets(container: HTMLElement, items: MergedResultItem[]
   return selected;
 }
 
+export function routeLabel(route: ActivityPlan['route']) {
+  if (route === 'direct-v4') return '服务器直连';
+  if (route === 'socks5-v4') return '服务器经 SOCKS5 代理连接';
+  return undefined;
+}
+
 const reasons: Record<string, string> = {
   not_checked: '还没有查询记录', disabled: '当前服务未启用磁力检测',
-  not_authorized: '当前来源未获授权或授权已过期', invalid_magnet: '无法识别这条磁力链接',
-  unsupported_version: '暂不支持纯 v2 磁力', no_approved_tracker: '没有匹配的已批准 Tracker',
+  not_authorized: '该链接暂不可查，请重新搜索后再试', invalid_magnet: '无法识别这条磁力链接',
+  unsupported_version: '暂不支持纯 v2 磁力', no_approved_tracker: '链接中没有本站支持的 Tracker',
   policy_changed: '查询范围已变化，请重新打开确认', route_unavailable: '当前网络出口不支持查询',
   timeout: '查询超时', invalid_response: '无法读取报告', stale_response: '报告已过期',
   missing_key: 'Tracker 未返回这条记录', rate_limited: '查询过于频繁，请稍后再试',

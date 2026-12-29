@@ -180,7 +180,7 @@ export interface MagnetActivity {
 
 export interface ActivityPlan {
   revision: string;
-  route: 'direct-v4';
+  route: 'direct-v4' | 'socks5-v4';
   targets: { id: string; operator: string; transport: 'https' }[];
 }
 

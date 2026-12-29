@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { activityLabel, fresh, magnetKey, rankedMagnets, visibleMagnets } from '../src/utils/magnetActivity.ts';
+import { activityLabel, fresh, magnetKey, rankedMagnets, visibleMagnets, routeLabel, reasonLabel } from '../src/utils/magnetActivity.ts';
 
 const seeded = (seeders, conflict = false) => ({ status: 'seeded', seeders, conflict });
 const peers = leechers => ({ status: 'peers_only', seeders: 0, leechers });
@@ -61,4 +61,11 @@ test('batch selection intersects list and viewport, requires 35% visibility and 
   assert.deepEqual(selected(1000), []);
   bottom = 3000;
   assert.deepEqual(selected(4000), Array.from({ length: 20 }, (_, i) => i + 62));
+});
+
+test('confirmation distinguishes proxy and direct routes, with no login prompt for ineligible links', () => {
+  assert.match(routeLabel('socks5-v4'), /SOCKS5 代理/);
+  assert.match(routeLabel('direct-v4'), /直连/);
+  assert.equal(routeLabel('unrecognized'), undefined);
+  assert.match(reasonLabel('not_authorized'), /重新搜索/);
 });
