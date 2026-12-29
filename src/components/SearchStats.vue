@@ -245,4 +245,13 @@ const diskTypeCount = computed(() => {
     height: 0.95rem;
   }
 }
+
+@media (max-width: 390px) {
+  .stats-metrics { gap: .5rem; padding-right: 0; }
+  .stats-layout { gap: .5rem; padding-inline: .5rem; }
+  .stats-chip-time .stats-label-mobile { display: none; }
+}
+@media (max-width: 350px) {
+  .stats-chip-time { display: none; }
+}
 </style>

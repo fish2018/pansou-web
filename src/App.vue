@@ -62,6 +62,7 @@ const searchTime = ref<number | undefined>(undefined);
 const isUpdating = ref(false);
 const updateCount = ref(0);
 let searchGeneration = 0;
+const resultGeneration = ref(0);
 let updateTimeout: number | undefined;
 const lastSearchParams = ref<SearchParams | null>(null);
 const showExportModal = ref(false);
@@ -182,6 +183,7 @@ const initBackendHealth = async () => {
 const handleSearch = async (params: SearchParams) => {
   stopUpdate();
   const generation = searchGeneration;
+  resultGeneration.value = generation;
   const startTime = Date.now();
   const followUpParams = { ...params };
   delete followUpParams.refresh;
@@ -277,8 +279,8 @@ const applyKeywordFilter = (results: any, filterStr: string) => {
   
   try {
     const filter = JSON.parse(filterStr);
-    const includeKeywords = (filter.include || []).map((k: string) => k.toLowerCase());
-    const excludeKeywords = (filter.exclude || []).map((k: string) => k.toLowerCase());
+    const includeKeywords: string[] = (filter.include || []).map((k: string) => k.toLowerCase());
+    const excludeKeywords: string[] = (filter.exclude || []).map((k: string) => k.toLowerCase());
     
     if (includeKeywords.length === 0 && excludeKeywords.length === 0) {
       return results;
@@ -763,6 +765,9 @@ const checkAuth = async () => {
 
 // 监听401事件
 const handleAuthRequired = () => {
+  resetToInitial();
+  currentUsername.value = '';
+  isAuthenticated.value = false;
   showLogin.value = true;
 };
 
@@ -903,7 +908,11 @@ const checkWoniuPlugin = () => {
 
 // 监听localStorage变化，当用户配置改变时更新插件状态
 const handleStorageChange = (e: StorageEvent) => {
-  // 只关心插件配置的变化
+  if (e.key === 'auth_token' || e.key === 'auth_username' || e.key === null) {
+    resetToInitial();
+    void checkAuth();
+    return;
+  }
   if (e.key === 'pansou_plugins') {
     checkQQPDPlugin();
     checkPanlianPlugin();
@@ -1111,6 +1120,9 @@ onUnmounted(() => {
           <ResultTabs 
             :mergedResults="displayedResults"
             :health-cache="healthCache"
+            :magnet-mode="!showLogin && backendHealth?.magnet_activity_version === 1 ? backendHealth.magnet_activity_mode : undefined"
+            :result-generation="resultGeneration"
+            :username="currentUsername"
             @link-health="updateLinkHealth"
             :loading="loading"
             :hasSearched="hasSearched"
@@ -1339,6 +1351,7 @@ onUnmounted(() => {
 
   .search-page {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto minmax(0, 1fr);
     height: 100%;
     min-height: 0;

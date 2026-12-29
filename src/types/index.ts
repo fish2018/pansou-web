@@ -25,6 +25,7 @@ export interface MergedResultItem {
   datetime?: string;
   source?: string;  // 数据来源（频道或插件名称）
   validity?: LinkValidity;
+  activity?: MagnetActivity;
 }
 
 // 按网盘类型合并的结果
@@ -83,6 +84,8 @@ export interface HealthStatus {
   plugins: string[];
   channels: string[];
   auth_enabled?: boolean;
+  magnet_activity_version?: number;
+  magnet_activity_mode?: MagnetMode;
   // 旧版本后端不返回该字段，界面需按缺失处理
   liveness?: LivenessReport;
 }
@@ -156,6 +159,42 @@ export interface LinkValidity {
   expires_at?: number;
 }
 
+export type MagnetMode = 'listed' | 'public';
+export interface MagnetActivity {
+  status: 'seeded' | 'peers_only' | 'none_reported' | 'unknown';
+  grade?: 'S' | 'A' | 'B' | 'C' | 'D' | 'E';
+  scope?: 'v1';
+  source?: 'tracker';
+  reason?: string;
+  seeders?: number;
+  leechers?: number;
+  reported_by?: string;
+  reports: number;
+  consulted: number;
+  partial: boolean;
+  conflict: boolean;
+  budget_limited: boolean;
+  observed_at?: number;
+  expires_at?: number;
+}
+
+export interface ActivityPlan {
+  revision: string;
+  route: 'direct-v4';
+  targets: { id: string; operator: string; transport: 'https' }[];
+}
+
+export interface MagnetRequest extends LinkCheckItem {
+  source: string;
+  magnet_activity: MagnetMode;
+  activity_plan?: ActivityPlan;
+}
+
+export interface MagnetStatus extends LinkValidity {
+  activity: MagnetActivity;
+  activity_plan?: ActivityPlan;
+}
+
 export interface LinkCheckItem {
   disk_type: string;
   url: string;
@@ -169,6 +208,7 @@ export interface LinkCheckResult {
   state: LinkHealthState;
   summary?: string;
   cache_hit: boolean;
+  activity?: MagnetActivity;
   checked_at: number;
   expires_at: number;
   validity?: LinkValidity;

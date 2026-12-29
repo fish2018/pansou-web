@@ -589,7 +589,7 @@ onMounted(() => {
               <div class="detection-copy">
                 <div class="detection-title">自动检测当前可见链接</div>
                 <p class="detection-description">
-                  仅检测当前网盘标签页中屏幕可见的结果，减少性能消耗与风控风险。
+                  只自动检测可见的网盘链接。磁力活跃度需单独点击并确认。
                 </p>
               </div>
 

@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { SearchResponse, LinkCheckItem, LinkCheckResponse } from '@/types';
+import type { MagnetRequest, MagnetStatus, MagnetMode, SearchResponse, LinkCheckItem, LinkCheckResponse } from '@/types';
 
 const api = axios.create({
   baseURL: '/api',
@@ -65,6 +65,8 @@ export interface HealthStatus {
   management_plugins?: string[];
   channels: string[];
   auth_enabled?: boolean;
+  magnet_activity_version?: number;
+  magnet_activity_mode?: MagnetMode;
 }
 
 // 登录请求参数
@@ -161,6 +163,17 @@ export const logout = async (): Promise<void> => {
     localStorage.removeItem('auth_token');
     localStorage.removeItem('auth_username');
   }
+};
+
+// Keep these requests out of the automatic link inspection / localStorage pipeline.
+export const magnetStatus = async (items: MagnetRequest[], signal: AbortSignal) => {
+  const { data } = await api.post<{ results: MagnetStatus[] }>('/check/status', { items }, { signal });
+  return data.results;
+};
+
+export const inspectMagnets = async (items: MagnetRequest[], signal: AbortSignal) => {
+  const { data } = await api.post<LinkCheckResponse>('/check/links', { items }, { signal });
+  return data.results;
 };
 
 export const inspectVisibleLinks = async (

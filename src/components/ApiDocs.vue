@@ -464,6 +464,11 @@
           <span class="endpoint-url">/api/check/links</span>
         </div>
       </div>
+      <p class="auth-hint">
+        磁力活跃度需服务端启用。搜索时传 validity=valid_or_unknown 或 all，取带 activity 的原始 url 和 source，连同 disk_type=magnet 和 magnet_activity=listed 或 public
+        调用 POST /api/check/status。该接口只读缓存与权限。用户确认后，向主动检测接口逐项带回 activity_plan。
+        有新鲜做种报告且无冲突时 validity.status 为 valid，其余为 unknown。activity 返回等级、完整及未完成节点数与观察时间。
+      </p>
 
       <div class="api-content">
         <div class="auth-header-section">
