@@ -7,13 +7,13 @@ const peers = leechers => ({ status: 'peers_only', seeders: 0, leechers });
 const empty = { status: 'none_reported', seeders: 0, leechers: 0 };
 const pending = { status: 'unknown', reason: 'not_checked' };
 
-test('active order preserves original order for ties and keeps unknown above explicit zero', () => {
+test('active order preserves original order for ties and keeps unobserved and zero rows stable', () => {
   const items = [empty, pending, seeded(8), seeded(90, true), peers(5), seeded(50),
     seeded(8), undefined, peers(10), { status: 'unknown', reason: 'timeout' }, seeded(1)]
     .map((activity, id) => ({ id, activity }));
   const original = items.slice();
   assert.deepEqual(rankedMagnets(items, item => item.activity).map(item => item.id),
-    [5, 2, 6, 10, 3, 8, 4, 1, 7, 9, 0]);
+    [5, 2, 6, 10, 3, 8, 4, 0, 1, 7, 9]);
   assert.deepEqual(items, original);
 });
 
@@ -29,11 +29,13 @@ test('expired counts disappear at the deadline and cannot affect sorting', () =>
 test('badges stay compact, detail keeps exact counts and conflicts never imply certainty', () => {
   assert.equal(activityLabel(seeded(12345)), '1万+ 做种');
   assert.equal(activityLabel(seeded(12345), false), '12345 做种');
-  assert.equal(activityLabel(seeded(51, true)), '报告不一');
-  assert.equal(activityLabel(peers(90)), '仅未完成');
-  assert.equal(activityLabel(empty), '暂无节点');
-  assert.equal(activityLabel(pending), '查活跃度');
-  assert.equal(activityLabel({ status: 'unknown', reason: 'timeout' }), '未知');
+  assert.equal(activityLabel(seeded(51, true)), '51 做种 · 有分歧');
+  assert.equal(activityLabel(peers(90)), '0 做种 · 90 未完成');
+  assert.equal(activityLabel(empty), '0 做种 · 0 未完成');
+  assert.equal(activityLabel(pending), '待检测');
+  assert.equal(activityLabel({ status: 'unknown', reason: 'timeout' }), '查询超时');
+  assert.equal(activityLabel({ status: 'unknown', reason: 'missing_key' }), '无记录');
+  assert.equal(activityLabel({ status: 'unknown', reason: 'rate_limited' }), '暂时限流');
 });
 
 test('local reports require the same source, original URL and password', () => {
@@ -44,7 +46,7 @@ test('local reports require the same source, original URL and password', () => {
   assert.equal(keys[0], magnetKey({ ...item, password: '' }));
 });
 
-test('batch selection intersects list and viewport, requires 35% visibility and caps eligible rows at 20', () => {
+test('batch selection intersects list and viewport, includes partially visible rows and caps eligible rows at 20', () => {
   const items = Array.from({ length: 100 }, (_, index) => ({ index, activity: index === 61 ? undefined : pending }));
   const rows = items.map(({ index }) => {
     const top = 100 + (index - 60) * 100;
@@ -55,17 +57,22 @@ test('batch selection intersects list and viewport, requires 35% visibility and 
   const container = { getBoundingClientRect: () => ({ top, bottom }), querySelectorAll: () => rows };
   const selected = height => visibleMagnets(container, items, height).map(item => item.index);
   assert.deepEqual(selected(435), [60, 62, 63]);
+  const unseen = visibleMagnets(container, items, 435, item => item.index !== 62);
+  assert.deepEqual(unseen.map(item => item.index), [60, 63]);
   top++;
-  assert.deepEqual(selected(434), [62]);
+  assert.deepEqual(selected(434), [60, 62, 63]);
   bottom = 334;
+  assert.deepEqual(selected(1000), [60, 62]);
+  top = 200;
+  bottom = 300;
   assert.deepEqual(selected(1000), []);
   bottom = 3000;
   assert.deepEqual(selected(4000), Array.from({ length: 20 }, (_, i) => i + 62));
 });
 
-test('confirmation distinguishes proxy and direct routes, with no login prompt for ineligible links', () => {
+test('automatic checks recognize proxy and direct routes, with no login prompt for ineligible links', () => {
   assert.match(routeLabel('socks5-v4'), /SOCKS5 代理/);
   assert.match(routeLabel('direct-v4'), /直连/);
   assert.equal(routeLabel('unrecognized'), undefined);
-  assert.match(reasonLabel('not_authorized'), /重新搜索/);
+  assert.match(reasonLabel('search_expired'), /重新搜索/);
 });

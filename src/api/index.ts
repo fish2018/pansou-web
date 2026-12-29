@@ -165,7 +165,7 @@ export const logout = async (): Promise<void> => {
   }
 };
 
-// Keep these requests out of the automatic link inspection / localStorage pipeline.
+// Keep magnet observations in memory, separate from persistent share checks.
 export const magnetStatus = async (items: MagnetRequest[], signal: AbortSignal) => {
   const { data } = await api.post<{ results: MagnetStatus[] }>('/check/status', { items }, { signal });
   return data.results;

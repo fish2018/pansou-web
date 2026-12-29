@@ -163,7 +163,7 @@ export type MagnetMode = 'listed' | 'public';
 export interface MagnetActivity {
   status: 'seeded' | 'peers_only' | 'none_reported' | 'unknown';
   grade?: 'S' | 'A' | 'B' | 'C' | 'D' | 'E';
-  scope?: 'v1';
+  scope?: 'v1' | 'v2';
   source?: 'tracker';
   reason?: string;
   seeders?: number;

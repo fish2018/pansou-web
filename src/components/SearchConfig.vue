@@ -587,9 +587,9 @@ onMounted(() => {
           <div class="pane-content">
             <label class="detection-card" for="detection-toggle">
               <div class="detection-copy">
-                <div class="detection-title">自动检测当前可见链接</div>
+                <div class="detection-title">自动检测可见的网盘链接</div>
                 <p class="detection-description">
-                  只自动检测可见的网盘链接。磁力活跃度需单独点击并确认。
+                  磁力由服务端单独启用。浏览磁力时，服务器会向配置的 Tracker 批量查询可见链接的资源哈希。
                 </p>
               </div>
 

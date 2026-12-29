@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import MagnetActivityDialog from '@/components/MagnetActivityDialog.vue';
-import { activityLabel, fresh, magnetKey, rankedMagnets, visibleMagnets } from '@/utils/magnetActivity';
-import type { MagnetActivity, MagnetMode } from '@/types';
+import { activityLabel, magnetKey, rankedMagnets } from '@/utils/magnetActivity';
+import type { MagnetMode } from '@/types';
+import { useMagnetActivity } from '@/utils/useMagnetActivity';
 import LoadingOrbit from '@/components/LoadingOrbit.vue';
 import { inspectVisibleLinks } from '@/api';
 import type {
@@ -45,60 +46,23 @@ const PAGE_SIZE = 20;
 // 当前加载的页码
 const currentPage = ref(1);
 const listContainerRef = ref<HTMLElement | null>(null);
-// Magnet observations belong to this search and account only. Never emit link-health.
-const activeFirst = ref(true);
-const magnetSelection = ref<MergedResultItem[]>([]);
-const reports = ref(new Map<string, MagnetActivity>());
-const noVisibleMagnets = ref(false);
-const now = ref(Date.now());
-const showMagnets = computed(() => activeTab.value === 'magnet' && !!props.magnetMode &&
-  !!props.mergedResults.magnet?.some(item => item.activity));
-function activityOf(item: MergedResultItem) {
-  if (!item.activity || !showMagnets.value) return;
-  const local = reports.value.get(magnetKey(item));
-  const supplied = fresh(item.activity, now.value);
-  if (!local || (local.observed_at && (supplied?.observed_at ?? 0) > local.observed_at)) return supplied;
-  // An empty or revoked status supersedes any earlier count in the search response.
-  return fresh(local, now.value);
-}
-function recordReports(updates: Map<string, MagnetActivity>) {
-  now.value = Date.now();
-  const next = new Map(reports.value);
-  for (const [key, entry] of updates) next.set(key, entry);
-  reports.value = next;
-}
-function selectVisible() {
-  if (!listContainerRef.value) return;
-  magnetSelection.value = visibleMagnets(listContainerRef.value, visibleItems.value, window.innerHeight);
-  noVisibleMagnets.value = !magnetSelection.value.length;
-}
-watch([() => props.resultGeneration, () => props.username, () => props.magnetMode], () => {
-  magnetSelection.value = [];
-  reports.value = new Map();
-  now.value = Date.now();
+const showMagnets = computed(() => activeTab.value === 'magnet' && !!props.magnetMode);
+const { activityOf, latest, isPending, selected, reports, now } = useMagnetActivity({
+  container: listContainerRef,
+  rows: visibleItems,
+  items: () => props.mergedResults.magnet,
+  mode: () => showMagnets.value ? props.magnetMode : undefined,
+  generation: () => props.resultGeneration,
+  username: () => props.username,
 });
-watch(() => props.mergedResults.magnet, (items) => {
-  noVisibleMagnets.value = false;
-  const allowed = new Set(items?.filter(item => item.activity).map(magnetKey));
-  if (magnetSelection.value.some(item => !allowed.has(magnetKey(item)))) magnetSelection.value = [];
-  reports.value = new Map([...reports.value].filter(([key]) => allowed.has(key)));
-  now.value = Date.now();
-});
-watch([() => props.mergedResults.magnet, reports, now, showMagnets], (_, __, onCleanup) => {
-  if (!showMagnets.value) return;
-  let expiry = Infinity;
-  const consider = (a?: MagnetActivity) => {
-    if (a?.expires_at && a.expires_at > now.value) expiry = Math.min(expiry, a.expires_at);
-  };
-  props.mergedResults.magnet?.forEach(item => consider(item.activity));
-  reports.value.forEach(consider);
-  if (!Number.isFinite(expiry)) return;
-  const timer = window.setTimeout(() => {
-    now.value = Date.now();
-  }, Math.max(1, expiry - Date.now()));
-  onCleanup(() => window.clearTimeout(timer));
-});
-watch([reports, now, activeFirst, showMagnets], () => {
+function magnetLabel(item: MergedResultItem) {
+  if (isPending(item)) return '检测中…';
+  const current = activityOf(item);
+  const previous = latest(item);
+  if (!current && previous) return '上次 ' + activityLabel(previous);
+  return activityLabel(current);
+}
+watch([reports, now, showMagnets], () => {
   if (activeTab.value === 'magnet') updateCurrentTabData();
 });
 
@@ -235,7 +199,7 @@ const getRankedTabData = () => {
   }
 
   const source = props.mergedResults[activeTab.value] || [];
-  if (showMagnets.value) return activeFirst.value ? rankedMagnets(source, activityOf) : source;
+  if (showMagnets.value) return rankedMagnets(source, activityOf);
   if (!detectionSettings.value.enabled || !supportedDetectionDiskTypes.has(activeTab.value)) {
     return source;
   }
@@ -416,9 +380,6 @@ watch(
 watch(
   () => activeTab.value,
   () => {
-    magnetSelection.value = [];
-    noVisibleMagnets.value = false;
-    now.value = Date.now();
     currentPage.value = 1;
     updateCurrentTabData();
     resetInspectionQueue();
@@ -485,7 +446,6 @@ const loadMoreItems = () => {
 
 // 处理滚动加载更多
 const handleScroll = (e: Event) => {
-  noVisibleMagnets.value = false;
   const target = e.target as HTMLElement;
   const scrollBottom = target.scrollHeight - target.scrollTop - target.clientHeight;
   
@@ -751,19 +711,10 @@ onUnmounted(() => {
         </button>
       </div>
       
-      <div v-if="showMagnets" class="magnet-tools">
-        <div role="group" aria-label="磁力排序">
-          <button type="button" :aria-pressed="activeFirst" @click="activeFirst = true">活跃优先</button>
-          <button type="button" :aria-pressed="!activeFirst" @click="activeFirst = false">原始顺序</button>
-        </div>
-        <button type="button" class="batch" aria-haspopup="dialog" @click="selectVisible">
-          <span aria-live="polite">{{ noVisibleMagnets ? '本屏无可查项' : '查可见项' }}</span>
-        </button>
-      </div>
       <MagnetActivityDialog
-        v-if="showMagnets && magnetMode && magnetSelection.length"
-        :items="magnetSelection" :mode="magnetMode" :now="now"
-        @report="recordReports" @close="magnetSelection = []"
+        v-if="showMagnets && selected"
+        :item="selected" :activity="latest(selected)" :expired="!activityOf(selected)" :pending="isPending(selected)"
+        @close="selected = undefined"
       />
 
       <!-- 内容区域 -->
@@ -815,12 +766,12 @@ onUnmounted(() => {
             <div class="result-row">
               <div class="result-link" @click="openLink(item.url)">{{ item.url }}</div>
               <button
-                v-if="showMagnets && item.activity" type="button" class="magnet-badge"
+                v-if="showMagnets" type="button" class="magnet-badge"
                 :class="{ seeded: activityOf(item)?.status === 'seeded' && !activityOf(item)?.conflict,
-                  conflict: activityOf(item)?.conflict, unqueried: !activityOf(item) }"
-                :aria-label="activityLabel(activityOf(item), false) + '，查看磁力活跃度，' + item.note"
-                aria-haspopup="dialog" @click="magnetSelection = [item]"
-              >{{ activityLabel(activityOf(item)) }}</button>
+                  conflict: activityOf(item)?.conflict, pending: isPending(item) }"
+                :aria-label="magnetLabel(item) + '，查看活跃度详情，' + item.note"
+                aria-haspopup="dialog" @click="selected = item"
+              >{{ magnetLabel(item) }}</button>
               <button
                 v-if="item.password"
                 type="button"
@@ -1224,44 +1175,26 @@ onUnmounted(() => {
   color: #6b7280;
 }
 
-.magnet-tools {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex: none;
-  padding: .25rem clamp(.75rem, 3vw, 1.75rem);
-  border-bottom: 1px solid #f1f5f9;
-}
-.magnet-tools [role=group] { display: flex; gap: .125rem; }
-.magnet-tools button, .magnet-badge {
-  padding: .25rem .625rem;
-  border-radius: .5rem;
-  color: #475569;
-  font-size: .8125rem;
-  min-height: 2rem;
-  white-space: nowrap;
-}
-.magnet-tools [aria-pressed=true], .magnet-tools button:hover, .magnet-badge.unqueried:hover {
-  color: #1d4ed8;
-  background: #eff6ff;
-}
-.magnet-tools .batch, .magnet-badge.unqueried { color: #1d4ed8; }
 .magnet-badge {
   flex-shrink: 0;
   margin-left: .5rem;
-  font-size: .75rem;
+  padding: .25rem .625rem;
+  border-radius: .5rem;
+  color: #475569;
   background: #f1f5f9;
+  font-size: .75rem;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
   min-height: 1.75rem;
   font-weight: 500;
 }
 .magnet-badge.seeded { color: #046344; background: #e6f8f0; }
 .magnet-badge.conflict { color: #92400e; background: #fff7df; }
-.magnet-badge.unqueried { background: transparent; }
+.magnet-badge.pending { color: #1d4ed8; background: #eff6ff; }
 .magnet-badge:hover { text-decoration: underline; }
-.magnet-tools button:focus-visible, .magnet-badge:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+.magnet-badge:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
 @media (pointer: coarse) {
-  .magnet-badge, .magnet-tools button { min-height: 2.25rem; }
+  .magnet-badge { min-height: 2.25rem; }
 }
 
 .result-link {
