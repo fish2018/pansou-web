@@ -558,10 +558,10 @@
               <input
                 v-model="checkForm.proxy_url"
                 class="form-input"
-                placeholder="可选，如 socks5://127.0.0.1:1080"
+                placeholder="可选，如 socks5://proxy.example.com:1080"
               />
               <p class="auth-hint">
-                💡 仅影响本次链接检测请求，支持 http://、https://、socks5://、socks5h://；未填写时使用后端默认代理配置
+                💡 本次检测仅可指定公网代理，留空时使用后端默认配置。本机或内网代理请通过后端环境变量 PROXY 配置。
               </p>
             </div>
 
@@ -842,7 +842,7 @@ const checkParams = [
   { name: 'items[].disk_type', type: 'string', required: true, description: '支持检测的网盘类型有 ' + Array.from(supportedDetectionDiskTypes).join('、') },
   { name: 'items[].url', type: 'string', required: true, description: '完整分享链接' },
   { name: 'items[].password', type: 'string', required: false, description: '提取码，未拼接进链接时可传' },
-  { name: 'proxy_url', type: 'string', required: false, description: '请求级代理地址，位于请求根节点，支持 http://、https://、socks5://、socks5h://' },
+  { name: 'proxy_url', type: 'string', required: false, description: '请求根节点的公网代理地址，支持 http://、https://、socks5://、socks5h://' },
   { name: 'proxy', type: 'string', required: false, description: 'proxy_url 的兼容别名；同时传入时以 proxy_url 为准' },
   { name: 'view_token', type: 'string', required: false, description: '前端视图标识，可选' }
 ];

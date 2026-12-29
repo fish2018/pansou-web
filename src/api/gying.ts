@@ -103,6 +103,43 @@ export const login = async (hash: string, username: string, password: string): P
 }
 
 /**
+ * 刷新待完成登录的图形验证码
+ * @param hash 用户专属hash
+ */
+export const refreshCaptcha = async (hash: string, captchaId?: string): Promise<GyingLoginResponse> => {
+  const response = await gyingApi.post<GyingLoginResponse>(`/${hash}`, {
+    action: 'captcha_refresh',
+    captcha_id: captchaId
+  }, {
+    timeout: GYING_LONG_TIMEOUT
+  })
+  return response.data
+}
+
+/**
+ * 提交人工点选的图形验证码
+ * @param hash 用户专属hash
+ * @param info 点选信息，格式 "x,y-x,y;width;height"
+ */
+export const submitCaptcha = async (hash: string, info: string, captchaId?: string): Promise<GyingLoginResponse> => {
+  const response = await gyingApi.post<GyingLoginResponse>(`/${hash}`, {
+    action: 'captcha_submit',
+    captcha_id: captchaId,
+    info
+  }, {
+    timeout: GYING_LONG_TIMEOUT
+  })
+  return response.data
+}
+
+export const cancelCaptcha = async (hash: string, captchaId: string): Promise<void> => {
+  await gyingApi.post('/' + hash, {
+    action: 'captcha_cancel',
+    captcha_id: captchaId
+  })
+}
+
+/**
  * 退出登录
  * @param hash 用户专属hash
  */
@@ -139,28 +176,12 @@ export const testSearch = async (
  * @param username 用户名
  */
 export const getHashByUsername = async (username: string): Promise<string> => {
-  try {
-    console.log(`请求获取用户名 ${username} 的hash值`)
-    
-    // 使用axios发送请求，让axios处理重定向
-    const response = await gyingApi.get(`/${username}`)
-    
-    // 从响应的URL中提取hash
-    const responseUrl = response.request?.responseURL || response.config?.url || ''
-    console.log('响应URL:', responseUrl)
-    
-    // 从URL中提取hash
-    const hashMatch = responseUrl.match(/\/gying\/([a-f0-9]{64})/)
-    if (hashMatch && hashMatch[1]) {
-      console.log('提取到hash:', hashMatch[1])
-      return hashMatch[1]
-    }
-    
-    throw new Error('无法从重定向URL中提取hash')
-  } catch (error) {
-    console.error('获取hash失败:', error)
-    throw error
+  const response = await gyingApi.get('/' + encodeURIComponent(username))
+  const hash = response.data?.data?.hash ?? response.request?.responseURL?.match(/\/gying\/([a-f0-9]{64})/)?.[1]
+  if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)) {
+    throw new Error('无法获取观影账号标识')
   }
+  return hash
 }
 
 // 导出所有API函数
@@ -169,6 +190,9 @@ export default {
   getConfig,
   updateConfig,
   login,
+  refreshCaptcha,
+  submitCaptcha,
+  cancelCaptcha,
   logout,
   testSearch,
   getHashByUsername

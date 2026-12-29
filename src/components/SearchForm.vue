@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import type { SearchParams } from '@/api';
 import type { HealthStatus } from '@/api';
 import type { FilterConfig } from '@/types';
@@ -8,6 +8,8 @@ import FilterIcon from '@/components/icons/FilterIcon.vue';
 
 const keyword = ref('');
 const showAdvanced = ref(false);
+const advancedToggle = ref<HTMLButtonElement | null>(null);
+const advancedPanel = ref<HTMLElement | null>(null);
 const validityOptions = [
   { value: 'all', label: '全部' },
   { value: 'valid_or_unknown', label: '忽略失效' },
@@ -25,6 +27,19 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'search', params: SearchParams): void;
 }>();
+
+watch(showAdvanced, (open, _, onCleanup) => {
+  if (!open) return;
+
+  const closeOnOutsideClick = ({ target }: MouseEvent) => {
+    if (!(target instanceof Node)) return;
+    if (advancedToggle.value?.contains(target) || advancedPanel.value?.contains(target)) return;
+    showAdvanced.value = false;
+  };
+
+  document.addEventListener('click', closeOnOutsideClick, true);
+  onCleanup(() => document.removeEventListener('click', closeOnOutsideClick, true));
+});
 
 // 从配置中加载用户设置和后端默认配置
 const loadUserConfig = () => {
@@ -134,7 +149,10 @@ const handleSearch = (event?: KeyboardEvent | MouseEvent) => {
           <div class="relative w-full">
             <!-- 筛选按钮（最左侧） -->
             <button
+              ref="advancedToggle"
               type="button"
+              :aria-expanded="showAdvanced"
+              aria-controls="advanced-filters"
               @click="showAdvanced = !showAdvanced"
               :class="[
                 'advanced-toggle-left',
@@ -174,7 +192,7 @@ const handleSearch = (event?: KeyboardEvent | MouseEvent) => {
       
       <!-- 高级选项面板 -->
       <Transition name="slide-down">
-        <div v-if="showAdvanced" class="advanced-panel">
+        <div v-if="showAdvanced" id="advanced-filters" ref="advancedPanel" class="advanced-panel">
           <div class="advanced-content">
             <div class="filter-input-group">
               <span id="search-validity-label" class="label-text">链接状态</span>
@@ -249,9 +267,7 @@ const handleSearch = (event?: KeyboardEvent | MouseEvent) => {
 
 <style scoped>
 .search-container {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+  position: relative;
   width: 100%;
 }
 
@@ -304,6 +320,13 @@ const handleSearch = (event?: KeyboardEvent | MouseEvent) => {
 
 /* 高级选项面板 */
 .advanced-panel {
+  position: absolute;
+  top: calc(100% + 0.75rem);
+  inset-inline: 0;
+  z-index: 20;
+  max-height: calc(100dvh - 10rem - var(--mobile-footer-height, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: hsl(var(--card));
   border: 1px solid hsl(var(--border));
   border-radius: 8px;
@@ -460,6 +483,8 @@ const handleSearch = (event?: KeyboardEvent | MouseEvent) => {
 .filter-tag {
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 0.25rem 0.75rem;
   border-radius: 6px;
   font-size: 0.8125rem;
@@ -482,7 +507,11 @@ const handleSearch = (event?: KeyboardEvent | MouseEvent) => {
 /* 过渡动画 */
 .slide-down-enter-active,
 .slide-down-leave-active {
-  transition: all 0.3s ease;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+
+.slide-down-leave-active {
+  pointer-events: none;
 }
 
 .slide-down-enter-from {

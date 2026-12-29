@@ -101,7 +101,7 @@ const currentUsername = ref('');
 const isQQPDEnabled = ref(false);
 
 // Gying插件状态
-const isGyingEnabled = ref(false);
+const isGyingEnabled = computed(() => managementPlugins.value.includes('gying'));
 
 // 盘链插件状态
 const isPanlianEnabled = ref(false);
@@ -167,7 +167,7 @@ const handleAccountNavigate = (service: 'qqpd' | 'gying' | 'panlian' | 'weibo' |
 
 
 
-// 初始化后端健康状态（应用启动时调用一次）
+// 应用启动或观影会话变更时同步可用来源
 const initBackendHealth = async () => {
   try {
     backendHealth.value = await getHealth();
@@ -813,41 +813,6 @@ const checkQQPDPlugin = () => {
   }
 };
 
-// 检查Gying插件是否启用
-const checkGyingPlugin = () => {
-  try {
-    // 1. 检查后端是否支持Gying（使用缓存的健康状态）
-    const backendSupportsGying = managementPlugins.value.includes('gying');
-    
-    // 2. 如果后端不支持，直接隐藏
-    if (!backendSupportsGying) {
-      isGyingEnabled.value = false;
-      return;
-    }
-    
-    // 3. 检查用户配置
-    try {
-      const savedPlugins = localStorage.getItem('pansou_plugins');
-      
-      if (savedPlugins === null) {
-        // 用户从未保存过配置，默认启用（后端支持即显示）
-        isGyingEnabled.value = true;
-      } else {
-        // 用户保存过配置，按用户配置来
-        const plugins = JSON.parse(savedPlugins);
-        isGyingEnabled.value = Array.isArray(plugins) && plugins.includes('gying');
-      }
-    } catch (err) {
-      console.error('读取用户插件配置失败:', err);
-      // 解析失败时，默认启用
-      isGyingEnabled.value = true;
-    }
-  } catch (error) {
-    console.error('检查Gying插件失败:', error);
-    isGyingEnabled.value = false;
-  }
-};
-
 // 检查盘链插件是否启用
 const checkPanlianPlugin = () => {
   try {
@@ -940,7 +905,6 @@ const handleStorageChange = (e: StorageEvent) => {
   // 只关心插件配置的变化
   if (e.key === 'pansou_plugins') {
     checkQQPDPlugin();
-    checkGyingPlugin();
     checkPanlianPlugin();
     checkWeiboPlugin();
     checkWoniuPlugin();
@@ -950,7 +914,6 @@ const handleStorageChange = (e: StorageEvent) => {
 // 自定义事件：当用户在配置页保存设置时触发
 const handleConfigSaved = () => {
   checkQQPDPlugin();
-  checkGyingPlugin();
   checkPanlianPlugin();
   checkWeiboPlugin();
   checkWoniuPlugin();
@@ -965,7 +928,7 @@ const handleForceRefresh = () => {
 
 // 组件加载时初始化
 onMounted(async () => {
-  // 首先初始化后端健康状态（只调用一次）
+  // 首先初始化后端健康状态
   await initBackendHealth();
   loadExportSettings();
   syncMobileSearchLayout();
@@ -973,7 +936,6 @@ onMounted(async () => {
   // 然后初始化其他状态
   checkAuth();
   checkQQPDPlugin();
-  checkGyingPlugin();
   checkPanlianPlugin();
   checkWeiboPlugin();
   checkWoniuPlugin();
@@ -1190,7 +1152,7 @@ onUnmounted(() => {
       
       <!-- 观影管理页面 -->
       <div v-else-if="currentPage === 'gying'" class="gying-page">
-        <GyingManager @back-to-center="switchToAccounts" />
+        <GyingManager @back-to-center="switchToAccounts" @session-change="initBackendHealth" />
       </div>
 
       <div v-else-if="currentPage === 'panlian'" class="panlian-page">
