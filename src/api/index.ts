@@ -180,12 +180,12 @@ export const inspectMagnets = async (items: MagnetRequest[], signal: AbortSignal
 export const inspectVisibleLinks = async (
   items: LinkCheckItem[],
   view_token?: string
-): Promise<LinkCheckResponse> => {
+) => {
   const response = await api.post<LinkCheckResponse>('/check/links', {
     items,
     view_token
   });
-  return response.data;
+  return { results: response.data.results, serverTime: Date.parse(response.headers.date) };
 };
 
 // 检查认证状态

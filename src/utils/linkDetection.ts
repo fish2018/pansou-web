@@ -1,5 +1,7 @@
 import type {
   DetectionSettings,
+  LinkCheckItem,
+  LinkCheckResult,
   LinkHealthRecord,
   LinkHealthState,
   MergedResultItem,
@@ -146,6 +148,36 @@ export const buildHealthRecord = (
     validity: options?.validity,
   };
 };
+
+export function buildInspectionRecord(
+  item: LinkCheckItem,
+  result: LinkCheckResult | undefined,
+  serverTime: number,
+  now = Date.now(),
+): LinkHealthRecord {
+  if (result && result.url === item.url && result.disk_type === item.disk_type
+    && result.state !== 'pending' && result.state !== 'idle') {
+    // 保留 checked_at 与搜索结果比较新旧，只把剩余有效期换算到本地时钟。
+    // HTTP Date 只有秒精度。缺失时仅对本次新检测使用完整有效期。
+    const fallbackTime = result.cache_hit ? now : result.checked_at;
+    const reference = Number.isFinite(serverTime) ? serverTime : fallbackTime;
+    const offset = now - Math.max(reference, result.checked_at);
+    const expires_at = result.expires_at + offset;
+    if (Number.isFinite(expires_at) && expires_at > now) {
+      const state = result.validity?.status === 'unknown' && result.state === 'bad' ? 'uncertain' : result.state;
+      const validity = result.validity?.expires_at === undefined ? result.validity : {
+        ...result.validity,
+        expires_at: result.validity.expires_at + offset,
+      };
+      return buildHealthRecord(state, { ...result, expires_at, validity });
+    }
+  }
+  return buildHealthRecord('uncertain', {
+    summary: '未收到有效的检测结果',
+    checked_at: now,
+    expires_at: now + 5 * 60 * 1000,
+  });
+}
 
 export const loadLinkHealthCache = (): LinkHealthCacheMap => {
   try {

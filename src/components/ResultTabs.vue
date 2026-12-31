@@ -17,6 +17,7 @@ import type {
 import {
   buildHealthCacheKey,
   buildHealthRecord,
+  buildInspectionRecord,
   loadDetectionSettings,
   resolveLinkHealth,
   supportedDetectionDiskTypes,
@@ -261,19 +262,8 @@ const flushInspectionQueue = async () => {
     const response = await inspectVisibleLinks(items, currentViewToken.value);
 
     const records: LinkHealthCacheMap = {};
-    response.results.forEach((result, index) => {
-      const entry = batchEntries[index];
-      if (!entry || entry[1].url !== result.url || entry[1].disk_type !== result.disk_type) return;
-      const state = result.validity?.status === 'unknown' && result.state === 'bad'
-        ? 'uncertain'
-        : result.state;
-      records[entry[0]] = buildHealthRecord(state, {
-        summary: result.summary,
-        normalized_url: result.normalized_url,
-        checked_at: result.checked_at,
-        expires_at: result.expires_at,
-        validity: result.validity
-      });
+    batchEntries.forEach(([key, item], index) => {
+      records[key] = buildInspectionRecord(item, response.results[index], response.serverTime);
     });
     emit('link-health', records);
   } catch (error) {
