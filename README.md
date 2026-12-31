@@ -1,6 +1,6 @@
 # PanSou Web
 
-🚀 镜像集成Pansou前后端，开箱即用。
+🚀 镜像集成 PanSou Web、Nginx 和 Rust 后端，开箱即用。
 
 [![Multi-Arch](https://img.shields.io/badge/arch-amd64%20%7C%20arm64-blue)](https://github.com/fish2018/pansou-web)
 
@@ -9,7 +9,7 @@
 ### 一键启动
 
 ```bash
-docker run -d --name pansou -p 80:80 ghcr.io/fish2018/pansou-web
+docker run -d --name pansou -p 80:80 -v pansou-data:/app/data ghcr.io/fish2018/pansou-web:latest
 ```
 
 访问：http://localhost
@@ -21,22 +21,28 @@ docker run -d --name pansou -p 80:80 ghcr.io/fish2018/pansou-web
 curl -o docker-compose.yml https://raw.githubusercontent.com/fish2018/pansou-web/main/docker-compose.yml
 
 # 启动服务
-docker-compose up -d
+docker compose up -d
 
 # 查看日志
-docker-compose logs -f
+docker compose logs -f
 ```
 
-### 连接 Rust 后端
+### 本地开发
 
-在相邻的 `pansour` 目录执行 `docker compose up -d --build`，Rust API 使用 8888 端口。然后在本目录启动前端。
+在相邻的 `pansou` 目录执行 `docker compose up -d --build`，Rust API 使用 8888 端口。然后在本目录启动前端。
 
 ```sh
 npm ci
 npm run dev -- --strictPort
 ```
 
-打开 <http://localhost:3000>。Vite 默认将 API 和账号管理请求转发到 `http://localhost:8888`。后端在另一台机器时，可通过 `VITE_API_BASE_URL` 设置其 8888 地址。上面的一体化镜像仍会启动镜像内的 Go 后端。
+打开 <http://localhost:3000>。Vite 默认将 API 和账号管理请求转发到 `http://localhost:8888`。后端在另一台机器时，可通过 `VITE_API_BASE_URL` 设置其 8888 地址。
+
+## 镜像构建
+
+一体化镜像构建时从 [PanSou](https://github.com/fish2018/pansou) 的 `main` 分支选定同一提交，分别在 AMD64 和 ARM64 上编译 Rust 后端。镜像标签 `io.github.fish2018.pansou.revision` 记录后端提交。向 `main` 推送会发布 `latest`，推送语义化版本标签会发布相应版本。拉取请求会构建并验证镜像启动。
+
+[镜像构建工作流](.github/workflows/build-docker.yml) · [后端文档](https://github.com/fish2018/pansou) · [API 文档](https://github.com/fish2018/pansou/blob/main/docs/API.md)
 
 ## 支持架构
 
@@ -52,10 +58,9 @@ Docker会自动选择适合您系统的架构版本。
 
 | 变量名 | 默认值 | 说明 |
 |--------|--------|------|
-| `DOMAIN` | `localhost` | 访问域名 |
-| `ENABLED_PLUGINS` | `dyyjpro,duoduo,feikuai,gaoqing888,gying,hdmoli,haitunsou,hunhepan,ikantv,jutoushe,kkv,libvio,lingjisp,lou1,melost,meitizy,miosou,nyaa,ouge,panlian,pansearch,qqpd,quark4k,quarksoo,quarktv,qupanshe,sousou,thepiratebay,ting77,wanou,weibo,xb6v,xiaokupan,xiaozhang,xiaoyu,yunso,yunsou,zlxapp,zxzj` | 启用的搜索插件（逗号分隔） |
-
-> 🔌 **重要变更**: 从当前版本开始，必须通过 `ENABLED_PLUGINS` 显式指定要启用的插件，否则不会启用任何插件。
+| `DOMAIN` | `localhost` | Nginx 服务域名 |
+| `PANSOU_PORT` | `8888` | 容器内的后端监听端口，Nginx 转发到该端口 |
+| `ENABLED_PLUGINS` | 见 [Dockerfile](Dockerfile) | 逗号分隔的插件 ID，设置后覆盖镜像默认列表 |
 
 ### Telegram频道配置
 
@@ -90,8 +95,7 @@ Docker会自动选择适合您系统的架构版本。
 |--------|--------|------|
 | `CACHE_ENABLED` | `true` | 是否启用缓存 |
 | `CACHE_TTL` | `60` | 缓存过期时间（分） |
-| `MAX_CONCURRENCY` | `200` | 最大并发数 |
-| `MAX_PAGES` | `30` | 最大搜索页数 |
+| `CONCURRENCY` | `200` | 来源任务并发上限 |
 
 > ⚡ **性能优化**: 镜像已内置优化配置，通常无需调整。
 
@@ -153,8 +157,7 @@ docker run -d \
 ```
 
 **注意：**
-- 使用 `--network host` 以访问宿主机代理
-- 或者将代理服务也容器化并使用 docker 网络
+把代理地址设为容器可访问的地址。Docker Desktop 可使用 `socks5://host.docker.internal:7897`。代理也可以和 PanSou 加入同一 Docker 网络，通过服务名访问。
 
 ### 场景4：启用访问认证
 
@@ -192,12 +195,10 @@ docker run -d \
 ```
 /app/data/
 │
-├── cache/                          # 缓存目录（约100MB-1GB）
-│   ├── disk/                       # 磁盘缓存
-│   │   ├── [hash].cache           # 搜索结果缓存
-│   │   └── metadata.db            # 缓存元数据
-│   └── qqpd_users/                # QQPD插件数据
-│       └── [hash].json            # 用户配置和频道
+├── cache/                          # 缓存和插件账号目录
+│   ├── search/                     # 搜索缓存
+│   ├── checks/                     # 链接检测缓存
+│   └── accounts/                   # 插件账号状态
 │
 ├── logs/                           # 日志目录（建议定期清理）
 │   ├── backend/                    # 后端日志

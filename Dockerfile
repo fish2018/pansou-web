@@ -1,10 +1,9 @@
-FROM nginx:alpine
+FROM nginx:stable
 
-# 安装必要的运行时依赖
-# 分两步安装以规避ARM64+QEMU的post-install脚本兼容性问题
-RUN apk add --no-cache ca-certificates tzdata curl && \
-    apk add --no-cache bash --allow-untrusted 2>/dev/null || \
-    (apk add --no-cache --force-broken-world bash || true)
+# Rust Linux 发布程序使用 glibc，健康检查还需要 curl 和 pgrep。
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash ca-certificates curl procps tzdata \
+    && rm -rf /var/lib/apt/lists/*
 
 # 设置时区
 ENV TZ=Asia/Shanghai
@@ -18,7 +17,7 @@ ENV CACHE_PATH=/app/data/cache
 ENV LOG_PATH=/app/data/logs
 
 # 默认插件配置
-ENV ENABLED_PLUGINS=dyyjpro,duoduo,feikuai,gaoqing888,gying,hdmoli,haitunsou,hunhepan,ikantv,jutoushe,kkv,libvio,lingjisp,lou1,melost,meitizy,miosou,nyaa,ouge,panlian,pansearch,qqpd,quark4k,quarksoo,quarktv,sousou,thepiratebay,ting77,wanou,weibo,xb6v,xiaokupan,xiaozhang,xiaoyu,yunso,yunsou,zlxapp,zxzj,rrbt,quarkres,diduan,huban,labi,muou,shandian,zhizhen,clxiong,cyg,jsnoteclub,duanjuw,dyyj,nsgame,cldi,clmao,susu,u3c3,5266ys,dygang,leso,btbtlb,kpkuang,aipan,sopanya,hjzhencai,pan365,buerchen,erxiaopan,woniu
+ENV ENABLED_PLUGINS=dyyjpro,duoduo,gying,haitunsou,ikantv,jutoushe,kkv,lou1,melost,meitizy,miosou,nyaa,ouge,qqpd,quark4k,quarktv,thepiratebay,wanou,weibo,xb6v,xiaoyu,yunso,quarkres,huban,muou,clxiong,susu,u3c3,5266ys,dygang,leso,btbtlb,aipan,hjzhencai,erxiaopan,woniu
 
 # 默认Telegram频道配置
 ENV CHANNELS=tgsearchers7,Aliyun_4K_Movies,yunpanx,yp123pan,yunpanxunlei,tianyifc,peccxinpd,gotopan,PanjClub,baicaoZY,MCPH02,MCPH03,bdwpzhpd,Q66Share,ucwpzy,shareAliyun,Quark_Movies,XiangxiuNBB,ucquark,xx123pan,yingshifenxiang123,zyfb123,Lsp115,taoxgzy,Channel_Shares_115,vip115hot,wp123zy,yunpan139,yunpan189,yunpanuc,yydf_hzl,leoziyuan,yoyokuakeduanju,TG654TG,QukanMovie,yeqingjie_GJG666,movielover8888_film3,Baidu_netdisk,D_wusun,FLMdongtianfudi,KaiPanshare,rjyxfx,PikPak_Share_Channel,newproductsourcing,QuarkFree,yunpanNB,kkdj001,xxzlzn,pxyunpanxunlei,jxwpzy,kuakedongman,xiangnikanj,solidsexydoll,guoman4K,zdqxm,kduanju,cilidianying,CBduanju,SharePanFilms,dzsgx,BooksRealm,douerpan,Netdisk_Movies,yunpanquark,ciliziyuanku,jzmm_123pan,wpan8,mqte5,regengguangya,regeng115,regeng123,yy80986098,pan_guangya,guangyapan_episode,guangya_hdhive,guangyapindao,quark_res,domgmingapk,dianying4k,tgbokee,ucshare,gokuapan,WFYSFX03,gimy100,gimy115iso,fcij5,xvth5,xuexiziliaobaibaoku,phzvip,jdbigdiscount,youxigs,zhoulanziyuan,seedhub_pro,jnjy_5,xxziliao,wpzyk,ruanjianfenxiang77,jpnd5,XunLeiPinDao,a123fxme,WPpindao,kuyupan,djya5,zh_vip,gdsharing,guangyaya2026,alyp_17362,baidyunpan,yunpans,rbzhwpzy,Panzi88com
@@ -26,8 +25,7 @@ ENV CHANNELS=tgsearchers7,Aliyun_4K_Movies,yunpanx,yp123pan,yunpanxunlei,tianyif
 # 默认性能配置
 ENV CACHE_ENABLED=true
 ENV CACHE_TTL=60
-ENV MAX_CONCURRENCY=200
-ENV MAX_PAGES=30
+ENV CONCURRENCY=200
 
 # 健康检查配置
 ENV HEALTH_CHECK_INTERVAL=30

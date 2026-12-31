@@ -3,6 +3,7 @@ set -e
 
 # 环境变量默认值
 export PANSOU_PORT=${PANSOU_PORT:-8888}
+export PORT="$PANSOU_PORT"
 export PANSOU_HOST=${PANSOU_HOST:-127.0.0.1}
 export DOMAIN=${DOMAIN:-localhost}
 export CACHE_PATH=${CACHE_PATH:-/app/data/cache}
@@ -129,7 +130,7 @@ fi)
         proxy_buffering off;
     }
 
-    # QQPD插件请求 - 代理到Go后端
+    # QQPD插件请求 - 代理到 PanSou 后端
     location /qqpd/ {
         proxy_pass http://${PANSOU_HOST}:${PANSOU_PORT}/qqpd/;
         proxy_set_header Host \$host;
@@ -173,7 +174,7 @@ fi)
         proxy_buffering off;
     }
 
-    # 蜗牛插件请求 - 代理到Go后端
+    # 蜗牛插件请求 - 代理到 PanSou 后端
     # 缺这一块时 /woniu/xxx 会落进下面 location / 的 SPA 回退（try_files ... /index.html），
     # 返回 200 的 index.html，后端根本没收到请求，前端拿不到 302 里的 hash。
     # 登录与测试搜索要等站点在 Cloudflare 后面握手并抓详情页，超时向 gying 看齐。
@@ -190,7 +191,7 @@ fi)
         proxy_buffering off;
     }
 
-    # 其他API请求 - 代理到Go后端
+    # 其他API请求 - 代理到 PanSou 后端
     location /api/ {
         proxy_pass http://${PANSOU_HOST}:${PANSOU_PORT}/api/;
         proxy_set_header Host \$host;
