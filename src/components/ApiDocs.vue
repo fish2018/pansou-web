@@ -700,7 +700,7 @@
         <h2 class="api-title">账号管理</h2>
       </div>
       <div class="api-content">
-        <p class="api-description">需要插件管理员权限。可用插件由健康检查的 account_session_plugins 和 management_plugins 决定。</p>
+        <p class="api-description">开启认证时，登录后即可管理账号。可用插件由健康检查的 account_session_plugins 和 management_plugins 决定。</p>
         <div class="debug-section">
           <h3 class="section-title">在线调试</h3>
           <div class="debug-form">
@@ -807,7 +807,7 @@
           <div class="info-card">
             <h3>错误处理</h3>
             <div class="error-codes">
-              <div class="error-item"><span class="error-code">401 / 403</span><span>检查令牌、认证开关及管理员权限</span></div>
+              <div class="error-item"><span class="error-code">401 / 403</span><span>检查令牌和服务认证开关</span></div>
               <div class="error-item"><span class="error-code">404 / 405</span><span>核对插件注册情况、路径和方法</span></div>
               <div class="error-item"><span class="error-code">409</span><span>上游会话不可用，刷新账号状态</span></div>
               <div class="error-item"><span class="error-code">413 / 415 / 422</span><span>检查请求大小、Content-Type 和字段类型</span></div>
