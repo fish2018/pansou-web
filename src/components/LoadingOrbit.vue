@@ -1,20 +1,12 @@
 <script setup lang="ts">
 // 搜索等待动画：网盘平台环绕轨道。
 //
-// 结构参考 quanpan 的 orbit 设计（双虚线轨道 + 12 个网盘图标公转 + 呼吸缩放 + 脉冲圈 + 漂浮粒子），
-// 配色只用本项目主色（pansou.css 的 --primary）与中性灰：不做光晕、不做脉冲圈——
-// 浅蓝光晕在白底卡片上会糊成一片发灰的蓝雾，显脏且与主题底色不协调；
-// 环绕感由虚线轨道 + 白色图标底盘 + 中心主色徽标表达，边界清晰。
+// 结构参考 quanpan 的 orbit 设计，12 个网盘图标沿双虚线轨道环绕 PanSou 徽标。
 //
 // 关键点：单个 animation 同时完成「绕中心公转」与「自身反向自转」，两者在同一 transform 里抵消，
 // 图标才能严格保持正立；半径用 --r 变量，移动端只改半径即可。
 //
-// 配色必须用 hsl(var(--primary)) —— 本项目 pansou.css 里的 --primary 是 HSL 三元组
-// （217 91% 60%），写成 rgb(var(--primary)) 会被 Chrome 按 CSS Color 4 解析成
-// rgb(217, 91%, 60%) = rgb(217,232,153)，即一个黄绿色，而不是主色蓝。
-//
-// 图标放在 public/pan-icons 而不是 src/assets：写在模板里的运行时路径不会被 Vite 处理，
-// 放 src 下开发环境能跑、生产构建必然 404，必须走 public。
+// 网盘图标的路径在运行时拼接，统一从 public/pan-icons 加载。
 const innerIcons = [
   { file: 'baidu.svg', alt: '百度网盘' },
   { file: 'xunlei.svg', alt: '迅雷' },
@@ -46,16 +38,7 @@ const particles = [
 <template>
   <div class="loading-orbit">
     <div class="orbit-wrap" aria-hidden="true">
-      <div class="orbit-center">
-        <svg class="orbit-center-logo" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-          ></path>
-        </svg>
-      </div>
+      <img src="@/assets/pansou-logo.svg" class="orbit-center" alt="" />
 
       <div class="orbit-ring orbit-ring-1">
         <div v-for="(ic, i) in innerIcons" :key="ic.file" class="orbit-item" :class="`pos-${i * 60}`">
@@ -108,30 +91,10 @@ const particles = [
   justify-content: center;
 }
 
-/* 这里原本有一层 340px 的主色径向渐变光晕，以及三个主色描边的脉冲圈。
-   在浅色卡片上它们叠成一片发灰的蓝雾，既显得脏，又和主题底色不协调，已全部移除。
-   现在只靠虚线轨道、白色图标底盘与中心主色徽标表达"环绕"，边界清晰不透光。 */
-
 .orbit-center {
-  position: absolute;
-  top: 50%;
-  left: 50%;
   width: 64px;
   height: 64px;
-  margin: -32px 0 0 -32px;
-  border-radius: 50%;
-  background: hsl(var(--primary, 217 91% 60%));
-  color: hsl(var(--primary-foreground, 0 0% 98%));
-  display: flex;
-  align-items: center;
-  justify-content: center;
   z-index: 5;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
-}
-
-.orbit-center-logo {
-  width: 55%;
-  height: 55%;
 }
 
 /* 轨道：静态虚线圆，只作底纹 */
@@ -369,13 +332,15 @@ const particles = [
   }
 }
 
-/* 尊重系统的减少动效设置 */
+/* 暂停公转以保留各自的轨道位置，避免网盘图标叠在透明徽标下方。 */
 @media (prefers-reduced-motion: reduce) {
-  .loading-orbit * {
-    animation: none !important;
+  .orbit-ring .orbit-item {
+    animation-play-state: paused;
   }
-  .orbit-item .fb {
-    transform: none;
+  .orbit-item .fb,
+  .orbit-item .fb img,
+  .data-particle {
+    animation: none;
   }
 }
 

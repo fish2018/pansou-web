@@ -786,11 +786,7 @@ onUnmounted(() => {
     <nav ref="navHeaderRef" class="nav-header backdrop-blur-md bg-background/80 border-b border-border">
       <div class="container mx-auto px-4 h-16 flex items-center justify-between">
         <button type="button" class="flex items-center gap-3 shrink-0" aria-label="PanSou 搜索首页" @click="switchToSearch">
-          <div class="w-10 h-10 bg-primary rounded-lg flex items-center justify-center">
-            <svg class="w-6 h-6 text-primary-foreground" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-            </svg>
-          </div>
+          <img src="@/assets/pansou-logo.svg" class="w-10 h-10" alt="" />
           <span v-if="!mobileLayout || currentPage !== 'search'" class="brand-name">PanSou</span>
         </button>
 
