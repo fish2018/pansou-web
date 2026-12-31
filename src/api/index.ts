@@ -38,6 +38,7 @@ api.interceptors.response.use(
 
 // 搜索参数接口
 export interface SearchParams {
+  tags?: boolean;
   kw: string;
   refresh?: boolean;
   res?: 'all' | 'results' | 'merge';

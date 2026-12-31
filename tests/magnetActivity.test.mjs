@@ -1,11 +1,31 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { activityLabel, fresh, magnetKey, rankedMagnets, visibleMagnets, routeLabel, reasonLabel } from '../src/utils/magnetActivity.ts';
+import { getDefaultDetectionSettings, loadDetectionSettings, persistDetectionSettings } from '../src/utils/linkDetection.ts';
+import { activityLabel, fresh, hasActiveNodes, magnetCheckDue, magnetKey, rankedMagnets, supportsMagnetRoute, trackerReportLabel, visibleMagnets } from '../src/utils/magnetActivity.ts';
 
-const seeded = (seeders, conflict = false) => ({ status: 'seeded', seeders, conflict });
+const seeded = seeders => ({ status: 'seeded', seeders });
 const peers = leechers => ({ status: 'peers_only', seeders: 0, leechers });
 const empty = { status: 'none_reported', seeders: 0, leechers: 0 };
 const pending = { status: 'unknown', reason: 'not_checked' };
+
+test('shared link detection defaults on and respects a saved switch', () => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) },
+  });
+  try {
+    assert.equal(loadDetectionSettings().enabled, true);
+    persistDetectionSettings({ enabled: false });
+    assert.equal(loadDetectionSettings().enabled, false);
+    persistDetectionSettings(getDefaultDetectionSettings());
+    assert.equal(loadDetectionSettings().enabled, true);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete globalThis.localStorage;
+  }
+});
 
 test('active order preserves original order for ties and keeps unobserved and zero rows stable', () => {
   const items = [empty, pending, seeded(8), seeded(90, true), peers(5), seeded(50),
@@ -13,7 +33,7 @@ test('active order preserves original order for ties and keeps unobserved and ze
     .map((activity, id) => ({ id, activity }));
   const original = items.slice();
   assert.deepEqual(rankedMagnets(items, item => item.activity).map(item => item.id),
-    [5, 2, 6, 10, 3, 8, 4, 0, 1, 7, 9]);
+    [3, 5, 2, 6, 10, 8, 4, 0, 1, 7, 9]);
   assert.deepEqual(items, original);
 });
 
@@ -26,16 +46,23 @@ test('expired counts disappear at the deadline and cannot affect sorting', () =>
   assert.deepEqual(rankedMagnets([old, recent], a => fresh(a, 100)), [recent, old]);
 });
 
-test('badges stay compact, detail keeps exact counts and conflicts never imply certainty', () => {
+test('badges stay compact and any positive Tracker report is usable', () => {
   assert.equal(activityLabel(seeded(12345)), '1万+ 做种');
   assert.equal(activityLabel(seeded(12345), false), '12345 做种');
-  assert.equal(activityLabel(seeded(51, true)), '51 做种 · 有分歧');
-  assert.equal(activityLabel(peers(90)), '0 做种 · 90 未完成');
-  assert.equal(activityLabel(empty), '0 做种 · 0 未完成');
+  assert.equal(activityLabel(seeded(51)), '51 做种');
+  assert.equal(activityLabel(peers(90)), '90 未完成');
+  assert.equal(activityLabel(empty), '未知');
   assert.equal(activityLabel(pending), '待检测');
-  assert.equal(activityLabel({ status: 'unknown', reason: 'timeout' }), '查询超时');
-  assert.equal(activityLabel({ status: 'unknown', reason: 'missing_key' }), '无记录');
-  assert.equal(activityLabel({ status: 'unknown', reason: 'rate_limited' }), '暂时限流');
+  assert.equal(activityLabel(), '待检测');
+  for (const reason of [undefined, 'timeout', 'missing_key', 'rate_limited', 'budget_limited',
+    'invalid_response', 'stale_response', 'tracker_unavailable', 'invalid_magnet', 'not_authorized',
+    'search_expired', 'no_approved_tracker', 'no_search_record', 'unsupported_version',
+    'request_failed', 'policy_changed', 'route_unavailable', 'disabled']) {
+    assert.equal(activityLabel({ status: 'unknown', reason }), '未知');
+  }
+  assert.equal(hasActiveNodes(seeded(1)), true);
+  assert.equal(hasActiveNodes(peers(1)), true);
+  assert.equal(hasActiveNodes(empty), false);
 });
 
 test('local reports require the same source, original URL and password', () => {
@@ -71,8 +98,29 @@ test('batch selection intersects list and viewport, includes partially visible r
 });
 
 test('automatic checks recognize proxy and direct routes, with no login prompt for ineligible links', () => {
-  assert.match(routeLabel('socks5-v4'), /SOCKS5 代理/);
-  assert.match(routeLabel('direct-v4'), /直连/);
-  assert.equal(routeLabel('unrecognized'), undefined);
-  assert.match(reasonLabel('search_expired'), /重新搜索/);
+  assert.equal(supportsMagnetRoute('socks5-v4'), true);
+  assert.equal(supportsMagnetRoute('direct-v4'), true);
+  assert.equal(supportsMagnetRoute('unrecognized'), false);
+});
+
+
+test('Tracker details keep counts and use a single message for unavailable statistics', () => {
+  assert.equal(trackerReportLabel({ seeders: 811, leechers: 190 }), '811 做种 · 190 未完成');
+  assert.equal(trackerReportLabel({ seeders: 0, leechers: 0 }), '0 做种 · 0 未完成');
+  assert.equal(trackerReportLabel({ reason: 'missing_key' }), '未取得统计');
+  assert.equal(trackerReportLabel({ reason: 'rate_limited' }), '未取得统计');
+});
+
+
+test('continuation runs while zero or timeout reports are still cached', () => {
+  const candidates = [empty, peers(8), ...['timeout', 'missing_key', 'rate_limited'].map(reason => ({ status: 'unknown', reason }))];
+  for (const entry of candidates) {
+    const next = { ...entry, retry_at: 200, expires_at: 500 };
+    assert.equal(magnetCheckDue(next, 199), false);
+    assert.equal(magnetCheckDue(next, 200), true);
+    assert.equal(fresh(next, 200), next);
+    assert.equal(magnetCheckDue(entry, 200), false);
+  }
+  assert.equal(magnetCheckDue(pending, 200), true);
+  assert.equal(magnetCheckDue(seeded(8), 200), false);
 });

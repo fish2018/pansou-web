@@ -1,8 +1,10 @@
 // 搜索结果链接类型
 export interface ResultLink {
+  tags?: string[];
   type: string;
   url: string;
   password?: string;
+  datetime?: string;
 }
 
 // 搜索结果项类型
@@ -19,6 +21,7 @@ export interface ResultItem {
 
 // 按网盘类型合并的结果项
 export interface MergedResultItem {
+  tags?: string[];
   url: string;
   password?: string;
   note: string;
@@ -35,6 +38,7 @@ export interface MergedResults {
 
 // API响应类型
 export interface SearchResponse {
+  tags_version?: number;
   total: number;
   results: ResultItem[];
   merged_by_type: MergedResults;
@@ -160,6 +164,16 @@ export interface LinkValidity {
 }
 
 export type MagnetMode = 'listed' | 'public';
+export interface MagnetTrackerReport {
+  id: string;
+  operator: string;
+  transport: 'https' | 'udp';
+  embedded: boolean;
+  reason?: string;
+  seeders?: number;
+  leechers?: number;
+}
+
 export interface MagnetActivity {
   status: 'seeded' | 'peers_only' | 'none_reported' | 'unknown';
   grade?: 'S' | 'A' | 'B' | 'C' | 'D' | 'E';
@@ -171,23 +185,25 @@ export interface MagnetActivity {
   reported_by?: string;
   reports: number;
   consulted: number;
+  tracker_reports?: MagnetTrackerReport[];
   partial: boolean;
-  conflict: boolean;
   budget_limited: boolean;
   observed_at?: number;
   expires_at?: number;
+  retry_at?: number;
 }
 
 export interface ActivityPlan {
   revision: string;
   route: 'direct-v4' | 'socks5-v4';
-  targets: { id: string; operator: string; transport: 'https' }[];
+  targets: { id: string; operator: string; transport: 'https' | 'udp' }[];
 }
 
 export interface MagnetRequest extends LinkCheckItem {
   source: string;
   magnet_activity: MagnetMode;
   activity_plan?: ActivityPlan;
+  magnet_details?: boolean;
 }
 
 export interface MagnetStatus extends LinkValidity {

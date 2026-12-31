@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue';
 import { inspectMagnets, magnetStatus } from '@/api';
 import type { ActivityPlan, MagnetActivity, MagnetMode, MagnetRequest, MergedResultItem } from '@/types';
-import { fresh, magnetKey, routeLabel, visibleMagnets } from './magnetActivity';
+import { fresh, magnetCheckDue, magnetKey, supportsMagnetRoute, visibleMagnets } from './magnetActivity';
 
 type Row = MergedResultItem;
 interface Options {
@@ -14,14 +14,14 @@ interface Options {
 }
 
 function validPlan(plan: ActivityPlan) {
-  return plan.revision && routeLabel(plan.route) && plan.targets?.length > 0 && plan.targets.length <= 2 &&
-    plan.targets.every(target => target.operator && target.transport === 'https');
+  return plan.revision && supportsMagnetRoute(plan.route) && plan.targets?.length > 0 && plan.targets.length <= 6 &&
+    plan.targets.every(target => target.operator && (target.transport === 'https' || target.transport === 'udp'));
 }
 
-function failure(reason: string): MagnetActivity {
+function unavailableActivity(): MagnetActivity {
   return {
-    status: 'unknown', reason, reports: 0, consulted: 0,
-    conflict: false, partial: false, budget_limited: false,
+    status: 'unknown', reports: 0, consulted: 0,
+    partial: false, budget_limited: false,
   };
 }
 
@@ -31,22 +31,50 @@ export function useMagnetActivity(options: Options) {
   const pending = shallowRef(new Set<string>());
   const now = ref(Date.now());
   const selected = ref<Row>();
-  const unavailable = failure('no_search_record');
+  const unavailable = unavailableActivity();
 
   function latest(item: Row) {
     const supplied = item.activity;
     if (!supplied) return unavailable;
     if (supplied.reason && supplied.reason !== 'not_checked' && !supplied.expires_at) return supplied;
     const local = reports.value.get(magnetKey(item));
-    if (local && (!fresh(supplied, now.value) || (local.observed_at ?? 0) >= (supplied.observed_at ?? 0))) {
+    if (local && (supplied.status !== 'seeded' || !fresh(supplied, now.value) || (local.observed_at ?? 0) >= (supplied.observed_at ?? 0))) {
       return local;
     }
-    return supplied.reason === 'not_checked' ? undefined : supplied;
+    return supplied.reason === 'not_checked' && !supplied.retry_at ? undefined : supplied;
   }
 
   function activityOf(item: Row) {
     const entry = latest(item);
     return entry?.expires_at ? fresh(entry, now.value) : entry;
+  }
+
+  const detailActivity = shallowRef<{ key: string; activity: MagnetActivity }>();
+  watch([selected, mode, options.generation, options.username], ([item, current], _, onCleanup) => {
+    detailActivity.value = undefined;
+    if (!item || !current) return;
+    const activity = activityOf(item);
+    if (!activity?.consulted || activity.tracker_reports?.length) return;
+    const key = magnetKey(item);
+    const controller = new AbortController();
+    onCleanup(() => controller.abort());
+    void magnetStatus([{
+      disk_type: 'magnet', url: item.url, source: item.source || '',
+      password: item.password, magnet_activity: current, magnet_details: true,
+    }], controller.signal).then(rows => {
+      const activity = rows?.[0]?.activity;
+      if (!controller.signal.aborted && rows?.length === 1 && activity?.tracker_reports?.length) {
+        detailActivity.value = { key, activity };
+      }
+    }).catch(() => {});
+  });
+
+  function detailsOf(item: Row) {
+    const entry = latest(item);
+    const details = detailActivity.value;
+    return !entry?.tracker_reports?.length && details?.key === magnetKey(item) &&
+      details.activity.observed_at === entry?.observed_at && details.activity.expires_at === entry?.expires_at
+      ? details.activity : entry;
   }
 
   const isPending = (item: Row) => pending.value.has(magnetKey(item));
@@ -61,15 +89,16 @@ export function useMagnetActivity(options: Options) {
     reports.value = new Map([...reports.value].filter(([key]) => keys.has(key)));
     now.value = Date.now();
   });
-  // Refresh a visible result once on expiry. Keep the last observation in
-  // details after that, without giving expired counts any ranking weight.
+  // A report can expire independently of when its next query is due.
   const expired = ref(0);
   watch([options.items, reports, now, mode], (_, __, onCleanup) => {
     if (!mode.value) return;
     let expiry = Infinity;
     for (const item of options.items() ?? []) {
-      const end = activityOf(item)?.expires_at;
-      if (end && end > now.value) expiry = Math.min(expiry, end);
+      const entry = latest(item);
+      for (const end of [entry?.expires_at, entry?.retry_at]) {
+        if (end && end > now.value) expiry = Math.min(expiry, end);
+      }
     }
     if (!Number.isFinite(expiry)) return;
     const timer = window.setTimeout(() => {
@@ -87,9 +116,15 @@ export function useMagnetActivity(options: Options) {
     let timer: number | undefined;
     let busy = false;
     let changed = false;
-    const refreshed = new Set<string>();
+    const rounds = new Map<string, number>();
+    const completed = new Set<string>();
+    const transportRetried = new Set<string>();
+    const MAX_ROUNDS = 10;
     const visible = () => document.hidden ? [] : visibleMagnets(container, options.rows.value,
-      window.innerHeight, item => !activityOf(item) && !refreshed.has(magnetKey(item)));
+      window.innerHeight, item => {
+        const key = magnetKey(item);
+        return !completed.has(key) && (rounds.get(key) ?? 0) < MAX_ROUNDS && magnetCheckDue(latest(item), Date.now());
+      });
     const stopExpiry = watch([expired, options.items], schedule, { flush: 'post' });
 
     function schedule() {
@@ -124,22 +159,22 @@ export function useMagnetActivity(options: Options) {
           const key = magnetKey(batch[index]);
           if (!stillVisible.has(key)) return [];
           if (!activity_plan) {
-            updates.set(key, activity.reason === 'not_authorized' || activity.reason === 'not_checked'
-              ? failure('search_expired') : activity);
+            updates.set(key, activity.reason === 'not_checked' ? unavailable : activity);
             return [];
           }
-          if (fresh(activity, Date.now())) {
+          if (!magnetCheckDue(activity, Date.now())) {
             updates.set(key, activity);
             return [];
           }
           if (!validPlan(activity_plan)) {
-            updates.set(key, failure('policy_changed'));
+            updates.set(key, unavailable);
             return [];
           }
           return [{ key, request: { ...requests[index], activity_plan } }];
         });
         if (cold.length) {
           nextBatch = Date.now() + 1100;
+          for (const { key } of cold) rounds.set(key, (rounds.get(key) ?? 0) + 1);
           const results = await inspectMagnets(cold.map(row => row.request), signal);
           if (signal.aborted) return;
           if (results?.length !== cold.length || results.some((r, i) =>
@@ -147,15 +182,17 @@ export function useMagnetActivity(options: Options) {
           results.forEach((r, index) => {
             const entry = r.activity!;
             const key = cold[index].key;
-            if (entry.reason === 'not_authorized') updates.set(key, failure('search_expired'));
-            else if (entry.reason === 'not_checked') updates.set(key, failure('request_failed'));
-            else updates.set(key, entry);
+            updates.set(key, entry.reason === 'not_checked' && !entry.retry_at ? unavailable : entry);
           });
         }
       } catch {
         if (signal.aborted) return;
         for (const key of pending.value) {
-          if (!updates.has(key)) updates.set(key, failure('request_failed'));
+          if (updates.has(key)) continue;
+          // A temporary API failure gets one local retry per row.
+          const retry = !transportRetried.has(key);
+          transportRetried.add(key);
+          updates.set(key, retry ? { ...unavailable, retry_at: Date.now() + 4000 } : unavailable);
         }
       } finally {
         if (!signal.aborted) {
@@ -165,11 +202,8 @@ export function useMagnetActivity(options: Options) {
             const key = magnetKey(item);
             const entry = updates.get(key);
             if (!entry || !keys.has(key)) continue;
-            if (latest(item)?.expires_at) refreshed.add(key);
-            // Local or transport failures may not have a server expiry.
-            const transient = ['request_failed', 'rate_limited', 'budget_limited', 'timeout'].includes(entry.reason ?? '');
-            const retry = transient && !entry.expires_at && !refreshed.has(key);
-            next.set(key, retry ? { ...entry, expires_at: Date.now() + 4000 } : entry);
+            if (!entry.retry_at) completed.add(key);
+            next.set(key, entry);
           }
           reports.value = next;
           now.value = Date.now();
@@ -197,5 +231,5 @@ export function useMagnetActivity(options: Options) {
       pending.value = new Set();
     });
   }, { flush: 'post' });
-  return { activityOf, latest, isPending, selected, reports, now };
+  return { activityOf, latest, detailsOf, isPending, selected, reports, now };
 }

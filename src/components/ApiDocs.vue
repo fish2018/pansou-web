@@ -467,7 +467,7 @@
       <p class="auth-hint">
         磁力活跃度需服务端启用。搜索时传 validity=valid_or_unknown 或 all，取带 activity 的原始 url 和 source，连同 disk_type=magnet 和 magnet_activity=listed 或 public
         调用 POST /api/check/status。该接口读取缓存与查询计划。页面自动检测可见磁力，将未命中且可查项的 activity_plan 原样传给 POST /api/check/links。
-        有新鲜做种报告且无冲突时 validity.status 为 valid，其余为 unknown。activity 返回等级、完整及未完成节点数与观察时间。
+        任一 Tracker 有新鲜做种报告时 validity.status 为 valid，其余为 unknown。activity 返回等级、节点数与观察时间，验链接口还可返回各 Tracker 的统计。
       </p>
 
       <div class="api-content">
@@ -767,6 +767,7 @@ const searchParams = [
   { name: 'src', type: 'string', required: false, description: '数据来源：all/tg/plugin，默认all' },
   { name: 'plugins', type: 'string[]', required: false, description: '指定搜索的插件列表' },
   { name: 'cloud_types', type: 'string[]', required: false, description: '指定返回的网盘类型列表' },
+  { name: 'tags', type: 'boolean', required: false, description: '请求链接级媒体标签，默认 false。GET 使用 true 或 false，POST 使用 JSON 布尔值' },
   { name: 'ext', type: 'object', required: false, description: '扩展参数，传递给插件的自定义参数' },
   { name: 'filter', type: 'object', required: false, description: '过滤配置，格式: {"include":["高码","hdr"],"exclude":["预告","抢先"]}\u3002include为包含关键词列表(OR关系)，exclude为排除关键词列表(OR关系)' }
 ];
@@ -774,19 +775,21 @@ const searchParams = [
 // 搜索API响应字段
 const searchResponseFields = [
   { name: 'total', type: 'number', description: '搜索结果总数' },
+  { name: 'tags_version', type: 'number', description: '媒体标签格式版本。启用并可返回时为 1' },
   { name: 'results', type: 'object[]', description: '搜索结果数组，包含详细信息' },
   { name: 'results[].message_id', type: 'string', description: 'TG消息ID' },
   { name: 'results[].unique_id', type: 'string', description: '全局唯一ID' },
   { name: 'results[].channel', type: 'string', description: '来源频道名称' },
-  { name: 'results[].datetime', type: 'string', description: '发布时间(ISO格式)' },
+  { name: 'results[].datetime', type: 'string', description: '发布时间（ISO 8601 格式），插件缺失时使用本批次搜索时间，缓存命中时沿用该时间' },
   { name: 'results[].title', type: 'string', description: '消息标题' },
   { name: 'results[].content', type: 'string', description: '消息内容' },
   { name: 'results[].links', type: 'object[]', description: '包含的网盘链接数组' },
   { name: 'results[].links[].type', type: 'string', description: '网盘类型(baidu、quark、aliyun等)' },
   { name: 'results[].links[].url', type: 'string', description: '网盘链接地址' },
   { name: 'results[].links[].password', type: 'string', description: '提取码/密码' },
-  { name: 'results[].links[].datetime', type: 'string', description: '链接更新时间(可选)' },
+  { name: 'results[].links[].datetime', type: 'string', description: '链接更新时间（缺失时省略）' },
   { name: 'results[].links[].work_title', type: 'string', description: '作品标题(可选) - 用于区分同一消息中多个作品的链接。≤4个链接时使用相同标题，>4个链接时智能识别每个链接对应的作品标题' },
+  { name: 'results[].links[].tags', type: 'string[]', description: '该链接文案声明的媒体规格，例如 4K、DV P7、HEVC' },
   { name: 'results[].tags', type: 'string[]', description: '消息标签(可选)' },
   { name: 'results[].images', type: 'string[]', description: '图片链接(可选)' },
   { name: 'merged_by_type', type: 'object', description: '按网盘类型分组的链接' },
@@ -794,8 +797,9 @@ const searchResponseFields = [
   { name: 'merged_by_type.{type}[].url', type: 'string', description: '网盘链接地址' },
   { name: 'merged_by_type.{type}[].password', type: 'string', description: '提取码/密码' },
   { name: 'merged_by_type.{type}[].note', type: 'string', description: '资源说明/标题' },
-  { name: 'merged_by_type.{type}[].datetime', type: 'string', description: '发布时间' },
+  { name: 'merged_by_type.{type}[].datetime', type: 'string', description: '优先使用链接更新时间，其次使用记录发布时间，插件两者都缺失时使用本批次搜索时间' },
   { name: 'merged_by_type.{type}[].source', type: 'string', description: '数据来源(tg:频道名 或 plugin:插件名)' },
+  { name: 'merged_by_type.{type}[].tags', type: 'string[]', description: '该合并项采用的来源链接的媒体标签' },
   { name: 'merged_by_type.{type}[].images', type: 'string[]', description: '图片链接(可选)' }
 ];
 
@@ -803,8 +807,8 @@ const searchResponseFields = [
 const healthResponseFields = [
   { name: 'status', type: 'string', description: '服务状态，"ok"表示正常' },
   { name: 'plugins_enabled', type: 'boolean', description: '插件是否启用' },
-  { name: 'plugin_count', type: 'number', description: '可用插件数量' },
-  { name: 'plugins', type: 'string[]', description: '可用插件列表' },
+  { name: 'plugin_count', type: 'number', description: '已启用的搜索插件数量' },
+  { name: 'plugins', type: 'string[]', description: '已启用的搜索插件列表，账号插件需登录并完成配置后才能参与搜索' },
   { name: 'channels', type: 'string[]', description: '配置的频道列表' },
   { name: 'channels_count', type: 'number', description: '频道数量' },
   { name: 'auth_enabled', type: 'boolean', description: '是否启用认证功能（true=已启用，所有API需要token；false=未启用，不需要token）' }

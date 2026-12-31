@@ -52,6 +52,7 @@ export interface WoniuSearchLink {
   type: string
   url: string
   password: string
+  datetime?: string
   work_title?: string
 }
 
@@ -59,7 +60,7 @@ export interface WoniuSearchResult {
   unique_id: string
   title: string
   content: string
-  datetime: string
+  datetime?: string
   links: WoniuSearchLink[]
   tags?: string[]
   images?: string[]

@@ -9,6 +9,7 @@ interface Props {
   name: string
   description?: string
   accountCount: number
+  emptyStatus?: string
   enabled: boolean
   statusText?: string
   externalLink?: string  // 新增：外部链接
@@ -61,7 +62,7 @@ const openExternalLink = (e: MouseEvent) => {
             已登录 {{ accountCount }} 个账号
           </span>
           <span v-else class="status-empty">
-            未配置
+            {{ emptyStatus || '未配置' }}
           </span>
           <span v-if="statusText" class="status-extra">
             {{ statusText }}

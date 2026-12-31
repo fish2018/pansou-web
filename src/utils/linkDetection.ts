@@ -23,7 +23,7 @@ export const supportedDetectionDiskTypes: ReadonlySet<string> = new Set([
 ]);
 
 const DEFAULT_DETECTION_SETTINGS: DetectionSettings = {
-  enabled: false,
+  enabled: true,
 };
 
 const CACHE_LIMIT = 300;
@@ -41,7 +41,7 @@ export const loadDetectionSettings = (): DetectionSettings => {
 
     const parsed = JSON.parse(saved);
     return {
-      enabled: parsed?.enabled === true,
+      enabled: typeof parsed?.enabled === 'boolean' ? parsed.enabled : DEFAULT_DETECTION_SETTINGS.enabled,
     };
   } catch {
     return getDefaultDetectionSettings();

@@ -7,14 +7,11 @@ import { Button, Input, Icons } from '@/components/ui';
 import FilterIcon from '@/components/icons/FilterIcon.vue';
 
 const keyword = defineModel<string>('keyword', { required: true });
+const mediaFilterEnabled = defineModel<boolean>('mediaFilterEnabled', { required: true });
 const showAdvanced = ref(false);
 const advancedToggle = ref<HTMLButtonElement | null>(null);
 const advancedPanel = ref<HTMLElement | null>(null);
-const validityOptions = [
-  { value: 'all', label: '全部' },
-  { value: 'valid_or_unknown', label: '忽略失效' },
-] as const;
-const validity = defineModel<(typeof validityOptions)[number]['value']>('validity', { required: true });
+const validity = defineModel<'all' | 'valid_or_unknown'>('validity', { required: true });
 const includeKeywords = ref('');
 const excludeKeywords = ref('');
 
@@ -106,7 +103,8 @@ const handleSearch = (event?: KeyboardEvent | MouseEvent) => {
     kw: keyword.value,
     res: 'merge',
     src: src,
-    validity: validity.value
+    validity: validity.value,
+    tags: true
   };
   
   // 添加用户配置的参数
@@ -194,20 +192,21 @@ const handleSearch = (event?: KeyboardEvent | MouseEvent) => {
       <Transition name="slide-down">
         <div v-if="showAdvanced" id="advanced-filters" ref="advancedPanel" class="advanced-panel">
           <div class="advanced-content">
-            <div class="filter-input-group">
-              <span id="search-validity-label" class="label-text">链接状态</span>
-              <div class="validity-segments" role="group" aria-labelledby="search-validity-label" aria-describedby="search-validity-hint">
-                <button
-                  v-for="option in validityOptions"
-                  :key="option.value"
-                  type="button"
-                  :aria-pressed="validity === option.value"
-                  @click="validity = option.value"
-                >
-                  {{ option.label }}
-                </button>
-              </div>
-              <p id="search-validity-hint" class="label-hint">忽略失效时，只排除已确认失效的链接。</p>
+            <div class="filter-switches">
+              <label class="filter-switch label-text">
+                忽略失效
+                <input
+                  v-model="validity"
+                  type="checkbox"
+                  role="switch"
+                  true-value="valid_or_unknown"
+                  false-value="all"
+                />
+              </label>
+              <label class="filter-switch label-text">
+                媒体筛选
+                <input v-model="mediaFilterEnabled" type="checkbox" role="switch" />
+              </label>
             </div>
             <!-- 包含关键词 -->
             <div class="filter-input-group">
@@ -257,6 +256,9 @@ const handleSearch = (event?: KeyboardEvent | MouseEvent) => {
                   {{ word }}
                 </span>
               </div>
+            </div>
+            <div v-if="$slots.actions" class="result-actions" @click="showAdvanced = false">
+              <slot name="actions" />
             </div>
           </div>
         </div>
@@ -340,6 +342,51 @@ const handleSearch = (event?: KeyboardEvent | MouseEvent) => {
   gap: 1rem;
 }
 
+.result-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+.result-actions :slotted(button) {
+  border: 1px solid hsl(var(--border));
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 14px;
+}
+.result-actions :slotted(button:hover) { background: hsl(var(--muted)); }
+
+.filter-switches {
+  display: flex;
+  gap: clamp(16px, 4vw, 32px);
+}
+
+.filter-switch {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  gap: 8px;
+  cursor: pointer;
+}
+.filter-switch input {
+  appearance: none;
+  width: 36px;
+  height: 20px;
+  padding: 3px;
+  border-radius: 10px;
+  background: #94a3b8;
+  cursor: pointer;
+}
+.filter-switch input::before {
+  content: '';
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: white;
+}
+.filter-switch input:checked { background: hsl(var(--primary)); }
+.filter-switch input:checked::before { transform: translateX(16px); }
+
 /* 过滤模式选择 */
 .filter-mode {
   display: flex;
@@ -380,42 +427,6 @@ const handleSearch = (event?: KeyboardEvent | MouseEvent) => {
   font-weight: 500;
   color: hsl(var(--foreground));
   font-size: 0.875rem;
-}
-
-.validity-segments {
-  display: inline-grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-self: flex-start;
-  gap: 0.25rem;
-  padding: 0.25rem;
-  border: 1px solid hsl(var(--border));
-  border-radius: 8px;
-  background: hsl(var(--muted));
-}
-
-.validity-segments button {
-  min-height: 2rem;
-  padding: 0.25rem 0.75rem;
-  border-radius: 5px;
-  color: hsl(var(--muted-foreground));
-  font-size: 0.875rem;
-}
-
-.validity-segments button[aria-pressed='true'] {
-  background: hsl(var(--background));
-  color: hsl(var(--foreground));
-  font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
-}
-
-.validity-segments button:focus-visible {
-  outline: 2px solid hsl(var(--primary));
-  outline-offset: 1px;
-}
-
-.validity-segments button:disabled {
-  opacity: 0.65;
-  cursor: not-allowed;
 }
 
 /* 关键词输入 */
@@ -526,7 +537,15 @@ const handleSearch = (event?: KeyboardEvent | MouseEvent) => {
 
 /* 响应式 */
 @media (max-width: 768px) {
+  .search-container input[type="text"]:not(.filter-input) {
+    text-align: left;
+    font-size: 16px;
+    text-overflow: ellipsis;
+  }
+
   .advanced-panel {
+    /* 顶栏两侧分别为 40px 的 Logo 和 40px 的设置按钮，各留 10px 间距。 */
+    inset-inline: -50px;
     padding: 0.75rem;
   }
   

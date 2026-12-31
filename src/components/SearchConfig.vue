@@ -1,8 +1,26 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue';
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
 import { type HealthStatus } from '@/api';
 import type { DetectionSettings } from '@/types';
-import { loadDetectionSettings, persistDetectionSettings } from '@/utils/linkDetection';
+import { getDefaultDetectionSettings, loadDetectionSettings, persistDetectionSettings } from '@/utils/linkDetection';
+
+import QQPDManager from '@/components/QQPDManager.vue';
+import AccountCenter from '@/components/AccountCenter.vue';
+import GyingManager from '@/components/GyingManager.vue';
+import PanlianManager from '@/components/PanlianManager.vue';
+import WeiboManager from '@/components/WeiboManager.vue';
+import WoniuManager from '@/components/WoniuManager.vue';
+
+const emit = defineEmits<{ 'session-change': [] }>();
+const managers = {
+  qqpd: QQPDManager,
+  gying: GyingManager,
+  panlian: PanlianManager,
+  weibo: WeiboManager,
+  woniu: WoniuManager,
+};
+type AccountService = keyof typeof managers;
+const activeService = ref<AccountService | null>(null);
 
 // 接收后端健康状态作为 props
 const props = defineProps<{
@@ -38,7 +56,7 @@ const error = ref<string | null>(null);
 
 // 配置状态
 const selectedChannels = ref<string[]>([]);
-const selectedPlugins = ref<string[]>([]);
+const pluginSelection = ref<string[] | null>(null);
 const selectedDiskTypes = ref<string[]>([]);
 const customChannels = ref<string[]>([]);
 
@@ -54,7 +72,7 @@ const saveTimeout = ref<number | null>(null);
 const showExportModal = ref(false);
 
 // Tab状态
-const activeTab = ref<'channels' | 'plugins' | 'diskTypes' | 'detection'>('channels');
+const activeTab = ref<'channels' | 'plugins' | 'diskTypes' | 'detection' | 'accounts'>('channels');
 const detectionSettings = ref<DetectionSettings>(loadDetectionSettings());
 
 // 计算属性
@@ -63,17 +81,28 @@ const allChannels = computed(() => {
   return [...healthData.value.channels, ...customChannels.value];
 });
 
-const availablePlugins = computed(() => {
-  if (!healthData.value) return [];
-  return healthData.value.plugins || [];
+const availablePlugins = computed(() => healthData.value?.plugins ?? []);
+const selectedPlugins = computed(() => {
+  if (pluginSelection.value === null) return availablePlugins.value;
+  const selected = new Set(pluginSelection.value);
+  return availablePlugins.value.filter(plugin => selected.has(plugin));
 });
 
-// 统计信息
-const stats = computed(() => ({
-  channels: selectedChannels.value.length,
-  plugins: selectedPlugins.value.length,
-  diskTypes: selectedDiskTypes.value.length
-}));
+const accountPlugins = computed(() => {
+  const supported = props.backendHealth?.management_plugins ?? availablePlugins.value;
+  return supported.filter((name): name is AccountService => {
+    if (!Object.prototype.hasOwnProperty.call(managers, name)) return false;
+    // 需要先登录才能出现在搜索插件列表中的服务，保留登录入口。
+    return !availablePlugins.value.includes(name) || selectedPlugins.value.includes(name);
+  });
+});
+
+watch([activeTab, accountPlugins], ([tab, plugins]) => {
+  if (tab === 'accounts' && !plugins.length) activeTab.value = 'plugins';
+  if (tab !== 'accounts' || (activeService.value && !plugins.includes(activeService.value))) {
+    activeService.value = null;
+  }
+});
 
 // 初始化健康状态（从 props 获取，不再调用 API）
 const initHealth = () => {
@@ -110,10 +139,8 @@ const loadConfig = () => {
     }
 
     if (savedPlugins) {
-      selectedPlugins.value = JSON.parse(savedPlugins);
-    } else if (healthData.value) {
-      // 默认选中所有插件
-      selectedPlugins.value = [...healthData.value.plugins];
+      const saved = JSON.parse(savedPlugins);
+      if (Array.isArray(saved)) pluginSelection.value = saved;
     }
 
     if (savedDiskTypes) {
@@ -149,7 +176,7 @@ const saveConfig = () => {
       saveSuccess.value = false;
     }, 2000);
     
-    // 触发自定义事件，通知App.vue配置已更新（用于更新QQ频道按钮显示）
+    // 通知其他组件更新配置
     window.dispatchEvent(new CustomEvent('config:saved'));
   } catch (err) {
     console.error('保存配置失败:', err);
@@ -214,20 +241,13 @@ const toggleAllChannels = () => {
 
 // 插件管理
 const togglePlugin = (plugin: string) => {
-  const index = selectedPlugins.value.indexOf(plugin);
-  if (index > -1) {
-    selectedPlugins.value.splice(index, 1);
-  } else {
-    selectedPlugins.value.push(plugin);
-  }
+  pluginSelection.value = selectedPlugins.value.includes(plugin)
+    ? selectedPlugins.value.filter(name => name !== plugin)
+    : [...selectedPlugins.value, plugin];
 };
 
 const toggleAllPlugins = () => {
-  if (selectedPlugins.value.length === availablePlugins.value.length) {
-    selectedPlugins.value = [];
-  } else {
-    selectedPlugins.value = [...availablePlugins.value];
-  }
+  pluginSelection.value = selectedPlugins.value.length === availablePlugins.value.length ? [] : null;
 };
 
 // 网盘类型管理
@@ -253,12 +273,10 @@ const resetToDefault = () => {
   if (confirm('确定要重置为默认配置吗？这将清除所有自定义设置。')) {
     if (healthData.value) {
       selectedChannels.value = [...healthData.value.channels];
-      selectedPlugins.value = [...healthData.value.plugins];
+      pluginSelection.value = null;
       selectedDiskTypes.value = diskTypes.map(d => d.id);
       customChannels.value = [];
-      detectionSettings.value = {
-        enabled: false
-      };
+      detectionSettings.value = getDefaultDetectionSettings();
       saveConfig();
     }
   }
@@ -341,40 +359,29 @@ const copyChannelsConfig = async () => {
   await copyToClipboard(content, 'TG频道配置已复制！');
 };
 
+function syncPluginSelection(event: StorageEvent) {
+  if (event.key !== 'pansou_plugins') return;
+  try {
+    const saved = event.newValue && JSON.parse(event.newValue);
+    pluginSelection.value = Array.isArray(saved) ? saved : null;
+  } catch {
+    pluginSelection.value = null;
+  }
+}
+
+onUnmounted(() => window.removeEventListener('storage', syncPluginSelection));
+
 // 组件挂载
 onMounted(() => {
   initHealth();
   loadConfig();
+  window.addEventListener('storage', syncPluginSelection);
   detectionSettings.value = loadDetectionSettings();
 });
 </script>
 
 <template>
   <div class="config-container">
-    <!-- 头部 -->
-    <div class="config-header">
-      <div>
-        <h1 class="config-title">搜索配置</h1>
-        <p class="config-subtitle">自定义你的搜索来源和结果类型</p>
-      </div>
-      
-      <!-- 统计信息 -->
-      <div class="stats-bar">
-        <div class="stat-item">
-          <span class="stat-label">频道</span>
-          <span class="stat-value">{{ stats.channels }}</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-label">插件</span>
-          <span class="stat-value">{{ stats.plugins }}</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-label">网盘</span>
-          <span class="stat-value">{{ stats.diskTypes }}</span>
-        </div>
-      </div>
-    </div>
-
     <!-- 加载状态 -->
     <div v-if="loading" class="loading-state">
       <div class="loading-spinner"></div>
@@ -399,7 +406,7 @@ onMounted(() => {
           @click="activeTab = 'channels'"
         >
           <span class="tab-label">TG频道</span>
-          <span class="tab-count">{{ allChannels.length }}</span>
+          <span class="tab-count">{{ selectedChannels.length }}</span>
         </button>
         <button 
           class="tab-button" 
@@ -407,7 +414,7 @@ onMounted(() => {
           @click="activeTab = 'plugins'"
         >
           <span class="tab-label">搜索插件</span>
-          <span class="tab-count">{{ availablePlugins.length }}</span>
+          <span class="tab-count">{{ selectedPlugins.length }}</span>
         </button>
         <button 
           class="tab-button" 
@@ -415,7 +422,7 @@ onMounted(() => {
           @click="activeTab = 'diskTypes'"
         >
           <span class="tab-label">网盘类型</span>
-          <span class="tab-count">{{ diskTypes.length }}</span>
+          <span class="tab-count">{{ selectedDiskTypes.length }}</span>
         </button>
         <button 
           class="tab-button" 
@@ -430,10 +437,27 @@ onMounted(() => {
             {{ detectionSettings.enabled ? '已开启' : '已关闭' }}
           </span>
         </button>
+        <button
+          v-if="accountPlugins.length"
+          class="tab-button"
+          :class="{ active: activeTab === 'accounts' }"
+          @click="activeTab = 'accounts'"
+        >
+          <span class="tab-label">账号</span>
+        </button>
       </div>
 
       <!-- Tab内容 -->
       <div class="tab-content">
+        <div v-if="activeTab === 'accounts' && accountPlugins.length" class="tab-pane account-pane">
+          <component
+            v-if="activeService"
+            :is="managers[activeService]"
+            @back-to-center="activeService = null"
+            @session-change="emit('session-change')"
+          />
+          <AccountCenter v-else :management-plugins="accountPlugins" @navigate="activeService = $event" />
+        </div>
         <!-- TG频道配置 -->
         <div v-show="activeTab === 'channels'" class="tab-pane">
           <div class="pane-header">
@@ -587,9 +611,9 @@ onMounted(() => {
           <div class="pane-content">
             <label class="detection-card" for="detection-toggle">
               <div class="detection-copy">
-                <div class="detection-title">自动检测可见的网盘链接</div>
+                <div class="detection-title">自动检测可见的网盘和磁力链接</div>
                 <p class="detection-description">
-                  磁力由服务端单独启用。浏览磁力时，服务器会向配置的 Tracker 批量查询可见链接的资源哈希。
+                  仅检测当前网盘标签页中屏幕可见的结果，减少性能消耗与风控风险。
                 </p>
               </div>
 
@@ -610,14 +634,23 @@ onMounted(() => {
       </div>
 
       <!-- 底部操作栏 -->
-      <div class="action-bar">
+      <div v-if="activeTab !== 'accounts'" class="action-bar">
         <button @click="openExportModal" class="export-btn">
+          <svg class="action-icon" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M12 3v12m-5-5 5 5 5-5M3 15v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4" />
+          </svg>
           导出配置
         </button>
         <button @click="resetToDefault" class="reset-btn">
+          <svg class="action-icon" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M9 3 5 7l4 4M5 7h8a7 7 0 1 1-7 7" />
+          </svg>
           重置默认
         </button>
         <button @click="saveConfig" class="save-btn" :class="{ 'success': saveSuccess }">
+          <svg v-if="!saveSuccess" class="action-icon" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM8 3v6h8V3M7 21v-8h10v8" />
+          </svg>
           <span v-if="saveSuccess">✓ 已保存</span>
           <span v-else>保存配置</span>
         </button>
@@ -712,63 +745,7 @@ onMounted(() => {
 .config-container {
   max-width: 1400px;
   margin: 0 auto;
-  padding: 2rem;
-}
-
-/* 头部 */
-.config-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 2rem;
-  padding-bottom: 1.5rem;
-  border-bottom: 2px solid hsl(var(--border));
-  flex-wrap: wrap;
-  gap: 1.5rem;
-}
-
-.config-title {
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: hsl(var(--foreground));
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0;
-}
-
-.config-subtitle {
-  margin-top: 0.5rem;
-  color: hsl(var(--muted-foreground));
-  font-size: 0.95rem;
-}
-
-/* 统计栏 */
-.stats-bar {
-  display: flex;
-  gap: 1.5rem;
-  background: hsl(var(--muted));
-  padding: 1rem 1.5rem;
-  border-radius: 0.75rem;
-}
-
-.stat-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.stat-label {
-  font-size: 0.75rem;
-  color: hsl(var(--muted-foreground));
-  font-weight: 500;
-}
-
-.stat-value {
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: hsl(var(--primary));
+  padding: 0 2rem 2rem;
 }
 
 /* 加载和错误状态 */
@@ -822,8 +799,11 @@ onMounted(() => {
 }
 
 /* Tab导航 */
+.account-pane { padding-block: 1rem; }
+
 .tabs-nav {
   display: flex;
+  overflow-x: auto;
   background: hsl(var(--muted) / 0.3);
   border: 1px solid hsl(var(--border));
   border-radius: 0.75rem 0.75rem 0 0;
@@ -832,6 +812,7 @@ onMounted(() => {
 }
 
 .tab-button {
+  white-space: nowrap;
   flex: 1;
   display: flex;
   align-items: center;
@@ -1270,6 +1251,8 @@ onMounted(() => {
 }
 
 /* 底部操作栏 */
+.action-icon { display: none; }
+
 .action-bar {
   display: flex;
   justify-content: center;
@@ -1569,42 +1552,62 @@ onMounted(() => {
 /* 响应式设计 */
 @media (max-width: 768px) {
   .config-container {
-    padding: 1rem;
-  }
-
-  .config-header {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .stats-bar {
-    justify-content: space-around;
-  }
-
-  .config-title {
-    font-size: 1.25rem;
+    padding: 0 0 var(--mobile-footer-height, 3.15rem);
   }
 
   .tabs-nav {
-    flex-direction: row;
-    overflow-x: auto;
+    gap: 3px;
+    padding: 4px;
+    margin-bottom: 12px;
+    border-radius: 10px;
+    background: #f3f4f6;
+    overflow-y: hidden;
+    scrollbar-width: none;
   }
+
+  .tabs-nav::-webkit-scrollbar { display: none; }
 
   .tab-button {
-    flex: 0 0 auto;
-    min-width: 100px;
-    font-size: 0.85rem;
-    padding: 0.6rem 0.75rem;
+    flex: 1 0 calc((100% - 6px) / 3);
+    gap: 5px;
+    min-height: 36px;
+    padding: 5px 4px;
+    font-size: clamp(12px, 3.4vw, 14px);
+    font-weight: 600;
+    color: #475062;
   }
 
-  .tab-label {
-    font-size: 0.8rem;
+  .tab-button.active {
+    background: #3869df;
+    color: white;
+    box-shadow: 0 1px 3px rgb(37 82 169 / 18%);
+  }
+
+  .tab-label:has(+ .tab-count)::after {
+    content: '·';
+    margin-left: 4px;
   }
 
   .tab-count {
-    font-size: 0.7rem;
-    min-width: 1.25rem;
-    height: 1.25rem;
+    font-size: 12px;
+    min-width: 22px;
+    height: 20px;
+    padding-inline: 6px;
+    background: #e4e7ec;
+    color: #586072;
+  }
+
+  .tab-button.active .tab-count,
+  .tab-button.active .tab-status {
+    background: rgb(255 255 255 / 20%);
+    border-color: transparent;
+    color: white;
+  }
+
+  .tab-content {
+    min-height: 0;
+    border-top: 1px solid hsl(var(--border));
+    border-radius: 12px;
   }
 
   .pane-header {
@@ -1649,15 +1652,49 @@ onMounted(() => {
   }
 
   .action-bar {
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 12px;
+    margin-top: 16px;
+    padding: 0 0 12px;
+    border: 0;
   }
 
-  .reset-btn,
-  .export-btn,
-  .save-btn {
-    width: 100%;
+  .action-bar button {
     justify-content: center;
+    min-height: 44px;
+    padding: 8px;
+    transform: none;
   }
+
+  .action-icon {
+    display: block;
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .export-btn {
+    background: #eff5fd;
+    color: #305ca7;
+    border-color: #c5d5eb;
+  }
+
+  .reset-btn {
+    background: #f3f4f6;
+    color: #475062;
+  }
+
+  .action-bar .save-btn {
+    grid-column: 1 / -1;
+    min-height: 46px;
+  }
+
+  .save-btn:not(.success) { background: #3869df; }
 
   .modal-content {
     max-height: 95vh;

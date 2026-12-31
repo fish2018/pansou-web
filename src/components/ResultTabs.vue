@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
+import MediaBadge from '@/components/MediaBadge.vue';
 import MagnetActivityDialog from '@/components/MagnetActivityDialog.vue';
-import { activityLabel, magnetKey, rankedMagnets } from '@/utils/magnetActivity';
+import { activityLabel, hasActiveNodes, magnetKey, rankedMagnets } from '@/utils/magnetActivity';
 import type { MagnetMode } from '@/types';
 import { useMagnetActivity } from '@/utils/useMagnetActivity';
 import LoadingOrbit from '@/components/LoadingOrbit.vue';
@@ -13,7 +14,6 @@ import type {
   MergedResults,
   MergedResultItem,
 } from '@/types';
-import { getDiskTypeName } from '@/utils/diskTypes';
 import {
   buildHealthCacheKey,
   buildHealthRecord,
@@ -36,7 +36,7 @@ const props = defineProps<{
 const emit = defineEmits<{ 'link-health': [records: LinkHealthCacheMap] }>();
 
 // 当前激活的标签
-const activeTab = ref('');
+const activeTab = defineModel<string>('activeDisk', { required: true });
 // 当前标签页的数据
 const currentTabData = ref<MergedResultItem[]>([]);
 // 虚拟列表显示的数据
@@ -46,8 +46,9 @@ const PAGE_SIZE = 20;
 // 当前加载的页码
 const currentPage = ref(1);
 const listContainerRef = ref<HTMLElement | null>(null);
-const showMagnets = computed(() => activeTab.value === 'magnet' && !!props.magnetMode);
-const { activityOf, latest, isPending, selected, reports, now } = useMagnetActivity({
+const detectionSettings = ref<DetectionSettings>(loadDetectionSettings());
+const showMagnets = computed(() => detectionSettings.value.enabled && activeTab.value === 'magnet' && !!props.magnetMode);
+const { activityOf, latest, detailsOf, isPending, selected, reports, now } = useMagnetActivity({
   container: listContainerRef,
   rows: visibleItems,
   items: () => props.mergedResults.magnet,
@@ -59,8 +60,8 @@ function magnetLabel(item: MergedResultItem) {
   if (isPending(item)) return '检测中…';
   const current = activityOf(item);
   const previous = latest(item);
-  if (!current && previous) return '上次 ' + activityLabel(previous);
-  return activityLabel(current);
+  if (!current && hasActiveNodes(previous)) return '上次 ' + activityLabel(previous);
+  return activityLabel(current ?? previous);
 }
 watch([reports, now, showMagnets], () => {
   if (activeTab.value === 'magnet') updateCurrentTabData();
@@ -76,7 +77,6 @@ const passwordCopyTimer = ref<number | null>(null);
 const listPasswordFeedbackKey = ref('');
 const listPasswordFeedbackStatus = ref<'idle' | 'success' | 'error'>('idle');
 const listPasswordFeedbackTimer = ref<number | null>(null);
-const detectionSettings = ref<DetectionSettings>(loadDetectionSettings());
 const pendingHealthMap = ref<Record<string, true>>({});
 const currentViewToken = ref('');
 
@@ -193,16 +193,10 @@ const getHealthPriority = (item: MergedResultItem) => {
   }
 };
 
-const getRankedTabData = () => {
-  if (!activeTab.value || !props.mergedResults[activeTab.value]) {
-    return [];
-  }
-
-  const source = props.mergedResults[activeTab.value] || [];
-  if (showMagnets.value) return rankedMagnets(source, activityOf);
-  if (!detectionSettings.value.enabled || !supportedDetectionDiskTypes.has(activeTab.value)) {
-    return source;
-  }
+const getRankedTabData = (type: string) => {
+  const source = props.mergedResults[type] ?? [];
+  if (type === 'magnet' && showMagnets.value) return rankedMagnets(source, activityOf);
+  if (!detectionSettings.value.enabled || !supportedDetectionDiskTypes.has(type)) return source;
 
   return source
     .map((item, index) => ({
@@ -301,16 +295,16 @@ const flushInspectionQueue = async () => {
 };
 
 const queueItemInspection = (item: MergedResultItem) => {
-  if (!detectionSettings.value.enabled || !activeTab.value) return;
-  if (!supportedDetectionDiskTypes.has(activeTab.value)) return;
+  const type = activeTab.value;
+  if (!detectionSettings.value.enabled || !supportedDetectionDiskTypes.has(type)) return;
 
-  const key = buildHealthCacheKey(activeTab.value, item.url, item.password);
+  const key = buildHealthCacheKey(type, item.url, item.password);
   if (queuedItems.has(key) || inFlightKeys.has(key)) return;
 
-  if (getLinkHealthRecord(activeTab.value, item)) return;
+  if (getLinkHealthRecord(type, item)) return;
 
   queuedItems.set(key, {
-    disk_type: activeTab.value,
+    disk_type: type,
     url: item.url,
     password: item.password
   });
@@ -356,22 +350,18 @@ const rebuildVisibilityObserver = () => {
 watch(
   () => props.mergedResults,
   (newVal) => {
-    if (newVal && Object.keys(newVal).length > 0) {
-      nextTick(() => {
-        // 如果当前没有选中标签，或者当前选中的标签在新数据中不存在，则选择第一个标签
-        const availableTypes = Object.keys(newVal);
-        if (!activeTab.value || !availableTypes.includes(activeTab.value)) {
-          activeTab.value = availableTypes[0] || '';
-        }
-        updateCurrentTabData();
-      });
-    } else {
-      // 当没有结果时，清空当前数据
+    const types = Object.keys(newVal);
+    if (!types.length) {
       activeTab.value = '';
       currentTabData.value = [];
       visibleItems.value = [];
       resetInspectionQueue();
+      return;
     }
+    if (!types.includes(activeTab.value)) {
+      activeTab.value = types[0];
+    }
+    nextTick(() => updateCurrentTabData());
   },
   { immediate: true, deep: true }
 );
@@ -381,6 +371,7 @@ watch(
   () => activeTab.value,
   () => {
     currentPage.value = 1;
+    if (listContainerRef.value) listContainerRef.value.scrollTop = 0;
     updateCurrentTabData();
     resetInspectionQueue();
   }
@@ -427,13 +418,7 @@ watch(
 
 // 更新当前标签页数据
 const updateCurrentTabData = () => {
-  if (!activeTab.value || !props.mergedResults[activeTab.value]) {
-    currentTabData.value = [];
-    visibleItems.value = [];
-    return;
-  }
-  
-  currentTabData.value = getRankedTabData();
+  currentTabData.value = getRankedTabData(activeTab.value);
   loadMoreItems();
 };
 
@@ -633,11 +618,6 @@ const formatDateTime = (dateTimeStr?: string) => {
   }
 };
 
-// 获取网盘类型中文名称
-const getDiskName = (type: string) => {
-  return getDiskTypeName(type);
-};
-
 watch(detailItem, (newVal) => {
   document.body.style.overflow = newVal ? 'hidden' : '';
 });
@@ -698,22 +678,9 @@ onUnmounted(() => {
     
     <!-- 搜索结果 -->
     <div v-else-if="hasResults" class="results-container">
-      <!-- 标签页 -->
-      <div class="tabs">
-        <button 
-          v-for="type in diskTypes" 
-          :key="type"
-          class="tab-button"
-          :class="{ active: activeTab === type }"
-          @click="activeTab = type"
-        >
-          {{ getDiskName(type) }} ({{ mergedResults[type]?.length || 0 }})
-        </button>
-      </div>
-      
       <MagnetActivityDialog
         v-if="showMagnets && selected"
-        :item="selected" :activity="latest(selected)" :expired="!activityOf(selected)" :pending="isPending(selected)"
+        :item="selected" :activity="detailsOf(selected)" :expired="!!latest(selected)?.expires_at && !activityOf(selected)" :pending="isPending(selected)"
         @close="selected = undefined"
       />
 
@@ -762,13 +729,16 @@ onUnmounted(() => {
               <span v-if="item.datetime" class="result-date">{{ formatDateTime(item.datetime) }}</span>
             </div>
             
+            <ul v-if="item.tags?.length" class="result-media-tags" aria-label="发布规格">
+              <MediaBadge v-for="tag in item.tags" :key="tag" :tag="tag" />
+            </ul>
+
             <!-- 第二行：链接和提取码 -->
             <div class="result-row">
               <div class="result-link" @click="openLink(item.url)">{{ item.url }}</div>
               <button
                 v-if="showMagnets" type="button" class="magnet-badge"
-                :class="{ seeded: activityOf(item)?.status === 'seeded' && !activityOf(item)?.conflict,
-                  conflict: activityOf(item)?.conflict, pending: isPending(item) }"
+                :class="{ seeded: activityOf(item)?.status === 'seeded', pending: isPending(item) }"
                 :aria-label="magnetLabel(item) + '，查看活跃度详情，' + item.note"
                 aria-haspopup="dialog" @click="selected = item"
               >{{ magnetLabel(item) }}</button>
@@ -885,6 +855,16 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.result-media-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 5px 0;
+  list-style: none;
+  padding: 0;
+  color: var(--text-secondary, inherit);
+  font-size: 0.75rem;
+}
 .results-wrapper {
   width: 100%;
 }
@@ -957,45 +937,6 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-.tabs {
-  display: flex;
-  overflow-x: auto;
-  border-bottom: 1px solid #e5e7eb;
-  background-color: #f9fafb;
-  padding: 0 1rem;
-}
-
-.tab-button {
-  padding: 0.75rem 1rem;
-  white-space: nowrap;
-  font-size: 0.875rem;
-  color: #4b5563;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  position: relative;
-  transition: all 0.2s ease;
-}
-
-.tab-button:hover {
-  color: #3b82f6;
-}
-
-.tab-button.active {
-  color: #3b82f6;
-  font-weight: 500;
-}
-
-.tab-button.active::after {
-  content: '';
-  position: absolute;
-  bottom: -1px;
-  left: 0;
-  width: 100%;
-  height: 2px;
-  background-color: #3b82f6;
-}
-
 .tab-content {
   min-height: 300px;
 }
@@ -1007,9 +948,9 @@ onUnmounted(() => {
 }
 
 .result-list {
-  max-height: 600px;
+  max-height: max(360px, calc(100dvh - 260px));
   overflow-y: auto;
-  padding: 1rem;
+  padding: 0.375rem 0.875rem;
 }
 
 .result-item {
@@ -1189,7 +1130,6 @@ onUnmounted(() => {
   font-weight: 500;
 }
 .magnet-badge.seeded { color: #046344; background: #e6f8f0; }
-.magnet-badge.conflict { color: #92400e; background: #fff7df; }
 .magnet-badge.pending { color: #1d4ed8; background: #eff6ff; }
 .magnet-badge:hover { text-decoration: underline; }
 .magnet-badge:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
@@ -1526,15 +1466,13 @@ onUnmounted(() => {
   }
 
   .results-container {
+    border: 1px solid #e1e4e9;
+    border-radius: 8px;
     display: flex;
     flex-direction: column;
     flex: 1 1 auto;
     min-height: 0;
     overflow: hidden;
-  }
-
-  .tabs {
-    flex: 0 0 auto;
   }
 
   .tab-content {
@@ -1558,11 +1496,6 @@ onUnmounted(() => {
     padding: 0.75rem 0.5rem;
   }
   
-  .tab-button {
-    padding: 0.5rem 0.75rem;
-    font-size: 0.75rem;
-  }
-
   .detail-dialog {
     width: 100%;
     max-height: 85vh;
