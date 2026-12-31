@@ -1512,9 +1512,13 @@ const copyToClipboard = async (text: string) => {
   grid-template-columns: auto minmax(180px, 360px) 1fr;
   gap: 10px;
 }
-.auth-prefix { color: var(--quiet); }
-.auth-input-wrapper { border: var(--line); padding-left: 10px; border-radius: 6px; }
-.auth-input-wrapper .auth-input { border: 0; padding-left: 0; }
+.auth-prefix {
+  flex: none;
+  white-space: nowrap;
+  color: var(--quiet);
+}
+.auth-input-wrapper { min-width: 0; border: var(--line); padding-left: 10px; border-radius: 6px; }
+.auth-input-wrapper .auth-input { flex: 1 1 0; width: auto; border: 0; padding-left: 0; }
 .auth-hint, .filter-hint, .field-status, .api-description, .param-type {
   color: var(--quiet);
   font-size: 12px;
