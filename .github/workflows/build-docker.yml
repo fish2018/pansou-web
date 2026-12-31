@@ -115,10 +115,13 @@ jobs:
         run: |
           docker run -d --name pansou-smoke -e PANSOU_PORT=18888 -p 127.0.0.1:18080:80 pansou-web:smoke
           trap 'docker logs pansou-smoke; docker exec pansou-smoke tail -n 50 /app/data/logs/backend/pansou.log || true; docker rm -fv pansou-smoke >/dev/null' EXIT
-          curl -fsS --retry 15 --retry-connrefused --retry-delay 2 --max-time 3 http://127.0.0.1:18080/api/health \
-            | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"] == "ok"'
-          page=$(curl -fsS --max-time 5 http://127.0.0.1:18080/)
-          grep -q '<div id="app">' <<< "$page"
+          # Docker may accept the connection before Nginx starts listening.
+          base_url=http://127.0.0.1:18080
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 2 --retry-max-time 45 --max-time 3 \
+            --output "$RUNNER_TEMP/health.json" "$base_url/api/health"
+          python3 -c 'import json,sys; assert json.load(sys.stdin)["status"] == "ok"' < "$RUNNER_TEMP/health.json"
+          curl -fsS --max-time 5 --output "$RUNNER_TEMP/index.html" "$base_url/"
+          grep -q '<div id="app">' "$RUNNER_TEMP/index.html"
 
       - name: Log in to GitHub Container Registry
         if: github.event_name != 'pull_request'

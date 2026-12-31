@@ -1,27 +1,34 @@
 <template>
   <div class="api-docs">
+    <div v-if="copyMessage" role="status" class="copy-message">{{ copyMessage }}</div>
 
     <!-- 导航选项卡 -->
-    <div class="api-tabs">
+    <div class="api-tabs" role="group" aria-label="接口分类">
       <button 
         v-for="tab in tabs" 
         :key="tab.id"
         @click="activeTab = tab.id"
         class="tab-button"
         :class="{ 'tab-active': activeTab === tab.id }"
+        :aria-pressed="activeTab === tab.id"
         :title="tab.name"
+        :aria-label="tab.name"
       >
         <span class="tab-icon">
-          <component :is="tab.icon" :size="20" />
+          <svg v-if="tab.id === 'accounts'" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="7" r="4" />
+            <path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2" />
+          </svg>
+          <component v-else :is="tab.icon" :size="20" />
         </span>
         <span class="tab-name">{{ tab.name }}</span>
       </button>
     </div>
 
-    <!-- 搜索API文档 -->
+    <!-- 搜索文档 -->
     <div v-if="activeTab === 'search'" class="api-section">
       <div class="api-header">
-        <h2 class="api-title">🔍 搜索API</h2>
+        <h2 class="api-title">搜索</h2>
         <div class="api-methods">
           <span class="method-badge post">POST</span>
           <span class="method-badge get">GET</span>
@@ -32,31 +39,28 @@
       <div class="api-content">
         <!-- Authorization Header -->
         <div class="auth-header-section">
-          <h3 class="section-title">{{ tokenFieldTitle }}</h3>
           <div class="auth-header-form">
             <div class="form-group">
-              <label>Authorization Header:</label>
+              <label for="search-debug-token">认证令牌</label>
               <div class="auth-input-wrapper">
                 <span class="auth-prefix">Bearer</span>
                 <input 
-                  v-model="authToken" 
+                  id="search-debug-token" v-model="authToken"
                   class="form-input auth-input" 
-                  :placeholder="effectiveToken || (authEnabled ? '请先登录或在认证API调试获取token' : '留空即可，未启用认证')"
+                  type="password" :placeholder="authEnabled ? '请先登录或在认证 API 调试获取令牌' : '留空即可'"
                 />
               </div>
               <p class="auth-hint">
                 {{ tokenStatus }}
-              </p>
-              <p v-if="!authToken && effectiveToken" class="auth-hint" style="color: #2563eb;">
-                💡 当前将使用: {{ effectiveToken.substring(0, 20) }}...
               </p>
             </div>
           </div>
         </div>
         
         <!-- 参数说明 -->
-        <div class="params-section">
-          <h3 class="section-title">📋 请求参数</h3>
+        <details class="params-section">
+          <summary>请求参数</summary>
+          <p class="auth-hint">GET 的列表以逗号分隔，对象转为 JSON 后随查询字符串编码。POST 直接传数组和对象。</p>
           <div class="params-table">
             <div class="param-header">
               <span>参数名</span>
@@ -73,15 +77,20 @@
               <span class="param-desc">{{ param.description }}</span>
             </div>
           </div>
-        </div>
+        </details>
 
         <!-- 在线调试 -->
         <div class="debug-section">
-          <h3 class="section-title">🛠️ 在线调试</h3>
-          <div class="debug-form">
+          <h3 class="section-title">在线调试</h3>
+          <div class="debug-form search-form">
             <div class="form-group">
-              <label>请求方法:</label>
-              <select v-model="searchMethod" class="form-select">
+              <label for="search-keyword">关键词 *</label>
+              <input id="search-keyword" v-model="searchForm.kw" @keydown.enter.prevent="!$event.isComposing && !searchLoading && testSearchAPI()" class="form-input" placeholder="例如，凡人修仙传" />
+            </div>
+
+            <div class="form-group">
+              <label for="search-method">请求方法</label>
+              <select id="search-method" v-model="searchMethod" class="form-select">
                 <option value="POST">POST</option>
                 <option value="GET">GET</option>
               </select>
@@ -89,15 +98,15 @@
 
             <div class="form-row">
               <div class="form-group">
-                <label>结果类型:</label>
+                <label>结果类型</label>
                 <select v-model="searchForm.res" class="form-select">
-                  <option value="merge">merge - 仅返回merged_by_type</option>
+                  <option value="merged_by_type">merged_by_type - 按盘合并</option>
                   <option value="all">all - 返回所有结果</option>
                   <option value="results">results - 仅返回results</option>
                 </select>
               </div>
               <div class="form-group">
-                <label>数据来源:</label>
+                <label>数据来源</label>
                 <select v-model="searchForm.src" class="form-select" @change="onSourceChange">
                   <option value="all">all - 全部来源</option>
                   <option value="tg">tg - 仅Telegram</option>
@@ -106,97 +115,104 @@
               </div>
             </div>
 
-            <div class="form-group">
-              <label>关键词 *:</label>
-              <input v-model="searchForm.kw" class="form-input" placeholder="输入搜索关键词" />
-            </div>
-
-            <div class="form-group">
-              <label>网盘类型:</label>
-              <input v-model="searchForm.cloud_types" class="form-input" placeholder="baidu,aliyun,quark等，用逗号分隔" />
-            </div>
-            
-            <!-- 插件列表 - 只在非Telegram时显示 -->
-            <div v-if="searchForm.src !== 'tg'" class="form-group conditional-field">
-              <label>
-                插件列表:
-                <span class="field-status" v-if="searchForm.src === 'plugin'">仅插件模式</span>
-              </label>
-              <input v-model="searchForm.plugins" class="form-input" placeholder="插件名,用逗号分隔，留空使用默认" />
-            </div>
-
-            <!-- 频道列表 - 只在非仅插件时显示 -->
-            <div v-if="searchForm.src !== 'plugin'" class="form-group conditional-field">
-              <label>
-                频道列表:
-                <span class="field-status" v-if="searchForm.src === 'tg'">仅Telegram模式</span>
-              </label>
-              <input v-model="searchForm.channels" class="form-input" placeholder="频道名,用逗号分隔，留空使用默认" />
-            </div>
-
-            <div class="form-group">
-              <label>扩展参数 (JSON):</label>
-              <textarea v-model="searchForm.ext" class="form-textarea" placeholder='{"title_en":"English Title","is_all":true}'></textarea>
-            </div>
-
-            <div class="form-group">
-              <label>过滤配置 (JSON):</label>
-              <textarea v-model="searchForm.filter" class="form-textarea" placeholder='{"include":["高码","hdr"],"exclude":["预告","抢先"]}'></textarea>
-              <p class="filter-hint">
-                💡 <strong>include</strong>: 结果中至少包含一个关键词 (OR关系) | <strong>exclude</strong>: 结果中包含任意一个关键词就排除 (OR关系)
-              </p>
-            </div>
-
-            <div class="form-row">
-              <div class="form-group">
-                <label>并发数:</label>
-                <input v-model.number="searchForm.conc" type="number" class="form-input" placeholder="默认自动" />
+            <div class="form-row flags">
+              <div class="form-group flag-group">
+                <label><input v-model="searchForm.tags" type="checkbox" class="form-checkbox" /> 返回媒体标签</label>
+                <label><input v-model="searchForm.refresh" type="checkbox" class="form-checkbox" /> 重新采集</label>
               </div>
-              <div class="form-group">
-                <label>强制刷新:</label>
-                <input v-model="searchForm.refresh" type="checkbox" class="form-checkbox" />
-              </div>
+              <label class="form-group">
+                链接状态
+                <select v-model="searchForm.validity" class="form-select">
+                  <option value="">省略 validity</option>
+                  <option value="all">all · 全部状态</option>
+                  <option value="valid_or_unknown">valid_or_unknown · 有效和未知</option>
+                  <option value="valid">valid · 仅有效</option>
+                </select>
+              </label>
             </div>
 
+            <details class="advanced full-row">
+              <summary>指定来源、网盘与扩展参数</summary>
+              <div class="advanced-grid">
+                <div class="form-group full-row">
+                  <label>网盘类型</label>
+                  <input v-model="searchForm.cloud_types" class="form-input" placeholder="baidu,aliyun,quark等，用逗号分隔" />
+                </div>
+
+                <!-- 插件列表 - 只在非Telegram时显示 -->
+                <div v-if="searchForm.src !== 'tg'" class="form-group conditional-field" :class="{ 'full-row': searchForm.src !== 'all' }">
+                  <label>
+                    插件列表
+                    <span class="field-status" v-if="searchForm.src === 'plugin'">仅插件模式</span>
+                  </label>
+                  <input v-model="searchForm.plugins" class="form-input" placeholder="插件名,用逗号分隔，留空使用默认" />
+                </div>
+
+                <!-- 频道列表 - 只在非仅插件时显示 -->
+                <div v-if="searchForm.src !== 'plugin'" class="form-group conditional-field" :class="{ 'full-row': searchForm.src !== 'all' }">
+                  <label>
+                    频道列表
+                    <span class="field-status" v-if="searchForm.src === 'tg'">仅Telegram模式</span>
+                  </label>
+                  <input v-model="searchForm.channels" class="form-input" placeholder="频道名,用逗号分隔，留空使用默认" />
+                </div>
+
+                <div class="form-group">
+                  <label>扩展参数 (JSON)</label>
+                  <textarea v-model="searchForm.ext" class="form-textarea" placeholder='{"title_en":"English Title"}'></textarea>
+                </div>
+
+                <div class="form-group">
+                  <label>过滤配置 (JSON)</label>
+                  <textarea v-model="searchForm.filter" class="form-textarea" placeholder='{"include":["高码","hdr"],"exclude":["预告","抢先"]}'></textarea>
+                  <p class="filter-hint">
+                    include 任一命中即保留，exclude 任一命中即排除。
+                  </p>
+                </div>
+
+                <label class="form-group">兼容参数 conc
+                  <input v-model="searchForm.conc" class="form-input" type="number" step="1" placeholder="可省略，并发由服务端调度" />
+                </label>
+              </div>
+            </details>
             <div class="form-actions">
               <button @click="testSearchAPI" class="test-button" :disabled="searchLoading">
-                <span class="button-icon">{{ searchLoading ? '⏳' : '🚀' }}</span>
                 {{ searchLoading ? '请求中...' : '发送请求' }}
               </button>
-              <button @click="clearSearchForm" class="clear-button">
-                <span class="button-icon">🧹</span>
+              <button :disabled="searchLoading" @click="clearSearchForm" class="clear-button">
                 清空表单
               </button>
             </div>
           </div>
 
-          <!-- 请求预览 -->
-          <div class="request-preview">
-            <h4>请求预览:</h4>
-            <div class="code-block">
-              <pre><code>{{ generateSearchRequest() }}</code></pre>
-              <button @click="copyToClipboard(generateSearchRequest())" class="copy-btn">📋</button>
+          <div class="exchange">
+            <!-- 请求预览 -->
+            <div class="request-preview">
+              <h4>请求预览</h4>
+              <div class="code-block">
+                <pre><code>{{ generateSearchRequest() }}</code></pre>
+                <button @click="copyToClipboard(generateSearchRequest())" class="copy-btn">复制</button>
+              </div>
             </div>
-          </div>
 
-          <!-- 响应结果 -->
-          <div v-if="searchResponse" class="response-section">
-            <h4>响应结果:</h4>
-            <div class="response-status" :class="searchResponse.success ? 'success' : 'error'">
-              <span class="status-icon">{{ searchResponse.success ? '✅' : '❌' }}</span>
-              <span>{{ searchResponse.success ? '请求成功' : '请求失败' }}</span>
-              <span class="status-code">{{ searchResponse.status }}</span>
-            </div>
-            <div class="code-block response-body">
-              <pre><code>{{ JSON.stringify(searchResponse.data, null, 2) }}</code></pre>
-              <button @click="copyToClipboard(JSON.stringify(searchResponse.data, null, 2))" class="copy-btn">📋</button>
+            <!-- 响应结果 -->
+            <div v-if="searchResponse" class="response-section" aria-live="polite">
+              <h4>响应结果</h4>
+              <div class="response-status" :class="searchResponse.success ? 'success' : 'error'">
+                <span>{{ searchResponse.success ? '请求成功' : '请求失败' }}</span>
+                <span class="status-code">{{ searchResponse.status }}</span>
+              </div>
+              <div class="code-block response-body">
+                <pre><code>{{ JSON.stringify(searchResponse.data, null, 2) }}</code></pre>
+                <button @click="copyToClipboard(JSON.stringify(searchResponse.data, null, 2))" class="copy-btn">复制</button>
+              </div>
             </div>
           </div>
         </div>
 
         <!-- 响应字段说明 -->
-        <div class="response-fields">
-          <h3 class="section-title">📊 响应字段</h3>
+        <details class="response-fields">
+          <summary>响应字段</summary>
           <div class="params-table response-table">
             <div class="param-header response-header">
               <span>字段名</span>
@@ -209,28 +225,28 @@
               <span class="param-desc">{{ field.description }}</span>
             </div>
           </div>
-        </div>
+        </details>
       </div>
     </div>
 
-    <!-- 认证API文档 -->
+    <!-- 认证文档 -->
     <div v-if="activeTab === 'auth'" class="api-section">
       <div class="api-header">
-        <h2 class="api-title">🔐 认证API</h2>
+        <h2 class="api-title">认证</h2>
         <div class="api-methods">
           <span class="method-badge post">POST</span>
-          <span class="endpoint-url">/api/auth/*</span>
+          <span class="endpoint-url">/api/auth/{{ authMethod }}</span>
         </div>
       </div>
 
       <div class="api-content">
         <!-- 在线调试 -->
         <div class="debug-section">
-          <h3 class="section-title">🛠️ 在线调试</h3>
+          <h3 class="section-title">在线调试</h3>
           <div class="debug-form">
             <div class="form-group">
-              <label>接口类型:</label>
-              <select v-model="authMethod" class="form-select">
+              <label>接口类型</label>
+              <select v-model="authMethod" :disabled="authLoading" @change="authResponse = null" class="form-select">
                 <option value="login">登录 - /api/auth/login</option>
                 <option value="verify">验证 - /api/auth/verify</option>
                 <option value="logout">登出 - /api/auth/logout</option>
@@ -239,70 +255,69 @@
 
             <div v-if="authMethod === 'login'" class="form-row">
               <div class="form-group">
-                <label>用户名 *:</label>
+                <label>用户名 *</label>
                 <input v-model="authForm.username" class="form-input" placeholder="输入用户名" />
               </div>
               <div class="form-group">
-                <label>密码 *:</label>
+                <label>密码 *</label>
                 <input v-model="authForm.password" type="password" class="form-input" placeholder="输入密码" />
               </div>
             </div>
 
             <div v-if="authMethod === 'verify'" class="form-group">
-              <p class="auth-hint" style="margin: 0;">
-                💡 将使用调试token或当前登录token进行验证
+              <p class="auth-hint">
+                将使用当前选用的令牌进行验证
               </p>
             </div>
 
             <div v-if="authMethod === 'logout'" class="form-group">
-              <p class="auth-hint" style="margin: 0;">
-                💡 退出登录将清除调试获取的token（不影响当前登录状态）
+              <p class="auth-hint">
+                退出会清除调试令牌和手动输入的令牌。已签发的 JWT 在到期前仍可能有效。
               </p>
             </div>
 
             <div class="form-actions">
               <button @click="testAuthAPI" class="test-button" :disabled="authLoading">
-                <span class="button-icon">{{ authLoading ? '⏳' : '🚀' }}</span>
                 {{ authLoading ? '请求中...' : '发送请求' }}
               </button>
-              <button @click="clearAuthForm" class="clear-button">
-                <span class="button-icon">🧹</span>
+              <button :disabled="authLoading" @click="clearAuthForm" class="clear-button">
                 清空
               </button>
             </div>
           </div>
 
-          <!-- 请求预览 -->
-          <div class="request-preview">
-            <h4>请求预览:</h4>
-            <div class="code-block">
-              <pre><code>{{ generateAuthRequest() }}</code></pre>
-              <button @click="copyToClipboard(generateAuthRequest())" class="copy-btn">📋</button>
+          <div class="exchange">
+            <!-- 请求预览 -->
+            <div class="request-preview">
+              <h4>请求预览</h4>
+              <div class="code-block">
+                <pre><code>{{ generateAuthRequest() }}</code></pre>
+                <button @click="copyToClipboard(generateAuthRequest())" class="copy-btn">复制</button>
+              </div>
             </div>
-          </div>
 
-          <!-- 响应结果 -->
-          <div v-if="authResponse" class="response-section">
-            <h4>响应结果:</h4>
-            <div class="response-status" :class="authResponse.success ? 'success' : 'error'">
-              <span class="status-icon">{{ authResponse.success ? '✅' : '❌' }}</span>
-              <span>{{ authResponse.success ? '请求成功' : '请求失败' }}</span>
-              <span class="status-code">{{ authResponse.status }}</span>
-            </div>
-            <div class="code-block response-body">
-              <pre><code>{{ JSON.stringify(authResponse.data, null, 2) }}</code></pre>
-              <button @click="copyToClipboard(JSON.stringify(authResponse.data, null, 2))" class="copy-btn">📋</button>
+            <!-- 响应结果 -->
+            <div v-if="authResponse" class="response-section" aria-live="polite">
+              <h4>响应结果</h4>
+              <div class="response-status" :class="authResponse.success ? 'success' : 'error'">
+                <span>{{ authResponse.success ? '请求成功' : '请求失败' }}</span>
+                <span class="status-code">{{ authResponse.status }}</span>
+              </div>
+              <div class="code-block response-body">
+                <pre><code>{{ JSON.stringify(authResponse.data, null, 2) }}</code></pre>
+                <button @click="copyToClipboard(JSON.stringify(authResponse.data, null, 2))" class="copy-btn">复制</button>
+              </div>
             </div>
           </div>
         </div>
 
         <!-- 接口说明 -->
-        <div class="response-fields">
-          <h3 class="section-title">📋 接口详细说明</h3>
+        <details class="response-fields">
+          <summary>接口详细说明</summary>
           
           <!-- 登录接口 -->
-          <div class="info-card" style="margin-bottom: 2rem;">
-            <h4 style="font-size: 1.25rem; margin-bottom: 1rem;">🔓 登录接口 - /api/auth/login</h4>
+          <div class="info-card">
+            <h4>登录接口 - /api/auth/login</h4>
             <div class="params-table">
               <div class="param-header">
                 <span>参数名</span>
@@ -323,36 +338,38 @@
                 <span class="param-desc">密码</span>
               </div>
             </div>
-            <div style="margin-top: 1rem;">
-              <strong>响应示例:</strong>
-              <div class="code-block" style="margin-top: 0.5rem;">
+            <div>
+              <strong>响应示例</strong>
+              <div class="code-block">
                 <pre><code>{
   "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "expires_at": 1234567890,
+  "expires_at": 1800000000,
   "username": "admin"
 }</code></pre>
               </div>
             </div>
           </div>
 
+          <p class="auth-hint">登录返回的 expires_at 为 Unix 秒。凭据错误返回 401，认证关闭返回 403。</p>
+
           <!-- 验证接口 -->
-          <div class="info-card" style="margin-bottom: 2rem;">
-            <h4 style="font-size: 1.25rem; margin-bottom: 1rem;">✅ 验证接口 - /api/auth/verify</h4>
-            <p style="margin-bottom: 1rem; color: hsl(var(--muted-foreground));">
-              需要在请求头中携带 <code>Authorization: Bearer &lt;token&gt;</code>
+          <div class="info-card">
+            <h4>验证接口 - /api/auth/verify</h4>
+            <p>
+              启用认证时发送 <code>Authorization: Bearer &lt;token&gt;</code>，请求体为空。关闭认证时返回 valid: true 和说明。
             </p>
-            <div style="margin-top: 1rem;">
+            <div>
               <strong>响应示例 (成功):</strong>
-              <div class="code-block" style="margin-top: 0.5rem;">
+              <div class="code-block">
                 <pre><code>{
   "valid": true,
   "username": "admin"
 }</code></pre>
               </div>
             </div>
-            <div style="margin-top: 1rem;">
+            <div>
               <strong>响应示例 (失败):</strong>
-              <div class="code-block" style="margin-top: 0.5rem;">
+              <div class="code-block">
                 <pre><code>{
   "error": "未授权：令牌无效或已过期",
   "code": "AUTH_TOKEN_INVALID"
@@ -363,27 +380,27 @@
 
           <!-- 退出接口 -->
           <div class="info-card">
-            <h4 style="font-size: 1.25rem; margin-bottom: 1rem;">🚪 退出接口 - /api/auth/logout</h4>
-            <p style="color: hsl(var(--muted-foreground));">
-              JWT是无状态的,服务端不需要处理注销。客户端删除存储的token即可。
+            <h4>退出接口 - /api/auth/logout</h4>
+            <p>
+              POST 请求体为空。客户端清除令牌，已签发的 JWT 仍可能有效直到过期。
             </p>
-            <div style="margin-top: 1rem;">
+            <div>
               <strong>响应示例:</strong>
-              <div class="code-block" style="margin-top: 0.5rem;">
+              <div class="code-block">
                 <pre><code>{
   "message": "退出成功"
 }</code></pre>
               </div>
             </div>
           </div>
-        </div>
+        </details>
       </div>
     </div>
 
-    <!-- 健康检查API文档 -->
+    <!-- 健康检查文档 -->
     <div v-if="activeTab === 'health'" class="api-section">
       <div class="api-header">
-        <h2 class="api-title">🏥 健康检查API</h2>
+        <h2 class="api-title">健康检查</h2>
         <div class="api-methods">
           <span class="method-badge get">GET</span>
           <span class="endpoint-url">/api/health</span>
@@ -393,109 +410,108 @@
       <div class="api-content">
         <!-- 接口说明 -->
         <div class="desc-section">
-          <h3 class="section-title">📝 接口说明</h3>
           <p class="api-description">检查API服务是否正常运行，返回服务状态、可用频道列表、插件信息与存活观测。</p>
         </div>
 
-        <!-- 存活观测：哪些插件/频道失效，一眼看出 -->
-        <LivenessPanel />
-
         <!-- 在线调试 -->
         <div class="debug-section">
-          <h3 class="section-title">🛠️ 在线调试</h3>
+          <h3 class="section-title">在线调试</h3>
           <div class="debug-form">
             <div class="form-actions">
               <button @click="testHealthAPI" class="test-button" :disabled="healthLoading">
-                <span class="button-icon">{{ healthLoading ? '⏳' : '🚀' }}</span>
                 {{ healthLoading ? '请求中...' : '发送请求' }}
               </button>
             </div>
           </div>
 
-          <!-- 请求预览 -->
-          <div class="request-preview">
-            <h4>请求预览:</h4>
-            <div class="code-block">
-              <pre><code>GET /api/health</code></pre>
-              <button @click="copyToClipboard('GET /api/health')" class="copy-btn">📋</button>
+          <div class="exchange">
+            <!-- 请求预览 -->
+            <div class="request-preview">
+              <h4>请求预览</h4>
+              <div class="code-block">
+                <pre><code>GET /api/health</code></pre>
+                <button @click="copyToClipboard('GET /api/health')" class="copy-btn">复制</button>
+              </div>
             </div>
-          </div>
 
-          <!-- 响应结果 -->
-          <div v-if="healthResponse" class="response-section">
-            <h4>响应结果:</h4>
-            <div class="response-status" :class="healthResponse.success ? 'success' : 'error'">
-              <span class="status-icon">{{ healthResponse.success ? '✅' : '❌' }}</span>
-              <span>{{ healthResponse.success ? '请求成功' : '请求失败' }}</span>
-              <span class="status-code">{{ healthResponse.status }}</span>
-            </div>
-            <div class="code-block response-body">
-              <pre><code>{{ JSON.stringify(healthResponse.data, null, 2) }}</code></pre>
-              <button @click="copyToClipboard(JSON.stringify(healthResponse.data, null, 2))" class="copy-btn">📋</button>
+            <!-- 响应结果 -->
+            <div v-if="healthResponse" class="response-section" aria-live="polite">
+              <h4>响应结果</h4>
+              <div class="response-status" :class="healthResponse.success ? 'success' : 'error'">
+                <span>{{ healthResponse.success ? '请求成功' : '请求失败' }}</span>
+                <span class="status-code">{{ healthResponse.status }}</span>
+              </div>
+              <div class="code-block response-body">
+                <pre><code>{{ JSON.stringify(healthResponse.data, null, 2) }}</code></pre>
+                <button @click="copyToClipboard(JSON.stringify(healthResponse.data, null, 2))" class="copy-btn">复制</button>
+              </div>
             </div>
           </div>
         </div>
 
+        <LivenessPanel />
+
         <!-- 响应字段说明 -->
-        <div class="response-fields">
-          <h3 class="section-title">📊 响应字段</h3>
-          <div class="params-table">
-            <div class="param-header">
+        <details class="response-fields">
+          <summary>响应字段</summary>
+          <div class="params-table response-table">
+            <div class="param-header response-header">
               <span>字段名</span>
               <span>类型</span>
               <span>描述</span>
             </div>
-            <div class="param-row" v-for="field in healthResponseFields" :key="field.name">
+            <div class="param-row response-row" v-for="field in healthResponseFields" :key="field.name">
               <span class="param-name">{{ field.name }}</span>
               <span class="param-type">{{ field.type }}</span>
               <span class="param-desc">{{ field.description }}</span>
             </div>
           </div>
-        </div>
+        </details>
       </div>
     </div>
 
-    <!-- 链接检测API文档 -->
+    <!-- 链接检测文档 -->
     <div v-if="activeTab === 'check'" class="api-section">
       <div class="api-header">
-        <h2 class="api-title">🧪 链接检测API</h2>
+        <h2 class="api-title">链接检测</h2>
         <div class="api-methods">
           <span class="method-badge post">POST</span>
-          <span class="endpoint-url">/api/check/links</span>
+          <span class="endpoint-url">{{ checkPath }}</span>
         </div>
       </div>
-      <p class="auth-hint">
-        磁力活跃度需服务端启用。搜索时传 validity=valid_or_unknown 或 all，取带 activity 的原始 url 和 source，连同 disk_type=magnet 和 magnet_activity=listed 或 public
-        调用 POST /api/check/status。该接口读取缓存与查询计划。页面自动检测可见磁力，将未命中且可查项的 activity_plan 原样传给 POST /api/check/links。
-        任一 Tracker 有新鲜做种报告时 validity.status 为 valid，其余为 unknown。activity 返回等级、节点数与观察时间，验链接口还可返回各 Tracker 的统计。
-      </p>
+      <p class="auth-hint">status 只查询内存里的已有结果。links 优先复用缓存，必要时主动检测。两者按输入顺序返回结果，时间戳均为 Unix 毫秒。</p>
+      <details class="info-card">
+        <summary>磁力活跃度调试步骤</summary>
+        <ol>
+          <li>在健康检查确认 magnet_activity_version，再用同一账号搜索 merged_by_type，validity 设为 valid_or_unknown，取得原始链接和 source。</li>
+          <li>选择 magnet，填入 URL、source 和 listed 或 public 模式，省略代理，发送 status。</li>
+          <li>将同下标返回的 activity_plan 原样填入对应项，再选择 links 发送。没有计划时，按状态和 retry_at 决定是否稍后重新查询。</li>
+        </ol>
+        <p>activity.status 可为 seeded、peers_only、none_reported 或 unknown。仅新鲜的 seeded 映射为 valid。</p>
+      </details>
 
       <div class="api-content">
         <div class="auth-header-section">
-          <h3 class="section-title">{{ tokenFieldTitle }}</h3>
           <div class="auth-header-form">
             <div class="form-group">
-              <label>Authorization Header:</label>
+              <label for="check-debug-token">认证令牌</label>
               <div class="auth-input-wrapper">
                 <span class="auth-prefix">Bearer</span>
                 <input
-                  v-model="authToken"
+                  id="check-debug-token" v-model="authToken"
                   class="form-input auth-input"
-                  :placeholder="effectiveToken || (authEnabled ? '请先登录或在认证API调试获取token' : '留空即可，未启用认证')"
+                  type="password" :placeholder="authEnabled ? '请先登录或在认证 API 调试获取令牌' : '留空即可'"
                 />
               </div>
               <p class="auth-hint">
                 {{ tokenStatus }}
               </p>
-              <p v-if="!authToken && effectiveToken" class="auth-hint" style="color: #2563eb;">
-                💡 当前将使用: {{ effectiveToken.substring(0, 20) }}...
-              </p>
             </div>
           </div>
         </div>
 
-        <div class="params-section">
-          <h3 class="section-title">📋 请求参数</h3>
+        <details class="params-section">
+          <summary>请求参数</summary>
           <div class="params-table">
             <div class="param-header">
               <span>参数名</span>
@@ -512,34 +528,41 @@
               <span class="param-desc">{{ param.description }}</span>
             </div>
           </div>
-        </div>
+        </details>
 
         <div class="debug-section">
-          <h3 class="section-title">🛠️ 在线调试</h3>
-          <div class="debug-form">
+          <h3 class="section-title">在线调试</h3>
+          <div class="debug-form check-form">
+            <div class="form-group full-row">
+              <label for="check-operation">检测操作</label>
+              <select id="check-operation" v-model="checkMethod" :disabled="checkLoading" class="form-select" @change="checkResponse = null">
+                <option value="status">查询已有状态 · /api/check/status</option>
+                <option value="links">主动检测 · /api/check/links</option>
+              </select>
+            </div>
             <div class="form-group">
-              <label>view_token:</label>
+              <label>view_token</label>
               <input
                 v-model="checkForm.view_token"
                 class="form-input"
-                placeholder="可选，用于区分当前视图批次"
+                placeholder="兼容字段，可省略"
               />
             </div>
 
             <div class="form-group">
-              <label>proxy_url:</label>
+              <label>proxy_url</label>
               <input
                 v-model="checkForm.proxy_url"
                 class="form-input"
                 placeholder="可选，如 socks5://proxy.example.com:1080"
               />
               <p class="auth-hint">
-                💡 本次检测仅可指定公网代理，留空时使用后端默认配置。本机或内网代理请通过后端环境变量 PROXY 配置。
+                本次检测仅可指定公网代理，留空时使用后端默认配置。本机或内网代理请通过后端环境变量 PROXY 配置。
               </p>
             </div>
 
-            <div class="form-group">
-              <label>检测项:</label>
+            <div class="form-group full-row">
+              <label>检测项</label>
               <div class="check-items">
                 <div
                   v-for="(item, index) in checkForm.items"
@@ -585,56 +608,77 @@
                         placeholder="可选，未拼进链接时可填写"
                       />
                     </div>
+                    <template v-if="item.disk_type === 'magnet'">
+                      <label class="form-group">来源
+                        <input v-model="item.source" class="form-input" placeholder="plugin:nyaa" />
+                      </label>
+                      <label class="form-group">活跃度模式
+                        <select v-model="item.magnet_activity" class="form-select">
+                          <option value="">省略</option>
+                          <option value="listed">listed · 链接内允许的目标</option>
+                          <option value="public">public · 可补充公共目标</option>
+                        </select>
+                      </label>
+                      <label><input v-model="item.magnet_details" type="checkbox" class="form-checkbox" /> 请求 Tracker 明细</label>
+                      <label v-if="checkMethod === 'links'" class="form-group check-item-url">activity_plan（JSON）
+                        <textarea v-model="item.activity_plan" class="form-textarea" placeholder="粘贴 status 返回的完整查询计划"></textarea>
+                      </label>
+                    </template>
                   </div>
                 </div>
               </div>
 
               <div class="check-actions">
-                <button type="button" class="add-item-button" @click="addCheckItem">
+                <button type="button" class="add-item-button" :disabled="checkForm.items.length >= 256" @click="addCheckItem">
                   + 添加检测项
                 </button>
-                <p class="auth-hint" style="margin: 0;">
-                  💡 支持批量提交，常见状态为 `ok` / `bad` / `locked` / `uncertain`
+                <p class="auth-hint">
+                  支持 1–256 项，返回顺序与提交顺序一致。
                 </p>
               </div>
             </div>
 
             <div class="form-actions">
               <button @click="testCheckAPI" class="test-button" :disabled="checkLoading">
-                <span class="button-icon">{{ checkLoading ? '⏳' : '🚀' }}</span>
                 {{ checkLoading ? '请求中...' : '发送请求' }}
               </button>
-              <button @click="clearCheckForm" class="clear-button">
-                <span class="button-icon">🧹</span>
+              <button :disabled="checkLoading" @click="clearCheckForm" class="clear-button">
                 清空表单
               </button>
             </div>
           </div>
 
-          <div class="request-preview">
-            <h4>请求预览:</h4>
-            <div class="code-block">
-              <pre><code>{{ generateCheckRequest() }}</code></pre>
-              <button @click="copyToClipboard(generateCheckRequest())" class="copy-btn">📋</button>
+          <div class="exchange">
+            <div class="request-preview">
+              <h4>请求预览</h4>
+              <div class="code-block">
+                <pre><code>{{ generateCheckRequest() }}</code></pre>
+                <button @click="copyToClipboard(generateCheckRequest())" class="copy-btn">复制</button>
+              </div>
             </div>
-          </div>
 
-          <div v-if="checkResponse" class="response-section">
-            <h4>响应结果:</h4>
-            <div class="response-status" :class="checkResponse.success ? 'success' : 'error'">
-              <span class="status-icon">{{ checkResponse.success ? '✅' : '❌' }}</span>
-              <span>{{ checkResponse.success ? '请求成功' : '请求失败' }}</span>
-              <span class="status-code">{{ checkResponse.status }}</span>
-            </div>
-            <div class="code-block response-body">
-              <pre><code>{{ JSON.stringify(checkResponse.data, null, 2) }}</code></pre>
-              <button @click="copyToClipboard(JSON.stringify(checkResponse.data, null, 2))" class="copy-btn">📋</button>
+            <div v-if="checkResponse" class="response-section" aria-live="polite">
+              <h4>响应结果</h4>
+              <div class="response-status" :class="checkResponse.success ? 'success' : 'error'">
+                <span>{{ checkResponse.success ? '请求成功' : '请求失败' }}</span>
+                <span class="status-code">{{ checkResponse.status }}</span>
+              </div>
+              <div class="code-block response-body">
+                <pre><code>{{ JSON.stringify(checkResponse.data, null, 2) }}</code></pre>
+                <button @click="copyToClipboard(JSON.stringify(checkResponse.data, null, 2))" class="copy-btn">复制</button>
+              </div>
             </div>
           </div>
         </div>
 
-        <div class="response-fields">
-          <h3 class="section-title">📊 响应字段</h3>
+        <details class="info-card">
+          <summary>响应示例</summary>
+          <div class="code-block"><pre><code>{{ JSON.stringify(checkExamples[checkMethod], null, 2) }}</code></pre></div>
+          <p>主动检测的 ok、bad 分别映射到 valid、invalid。locked、unsupported、uncertain 均为 unknown。</p>
+        </details>
+
+        <details class="response-fields">
+          <summary>响应字段</summary>
           <div class="params-table response-table">
             <div class="param-header response-header">
               <span>字段名</span>
@@ -647,23 +691,102 @@
               <span class="param-desc">{{ field.description }}</span>
             </div>
           </div>
+        </details>
+      </div>
+    </div>
+
+    <div v-if="activeTab === 'accounts'" class="api-section">
+      <div class="api-header">
+        <h2 class="api-title">账号管理</h2>
+      </div>
+      <div class="api-content">
+        <p class="api-description">需要插件管理员权限。可用插件由健康检查的 account_session_plugins 和 management_plugins 决定。</p>
+        <div class="debug-section">
+          <h3 class="section-title">在线调试</h3>
+          <div class="debug-form">
+            <label class="form-group">认证令牌
+              <input v-model="authToken" type="password" class="form-input" placeholder="留空时复用调试或登录令牌" />
+              <span class="auth-hint">{{ tokenStatus }}</span>
+            </label>
+            <label class="form-group full-row">接口
+              <select v-model="accountMode" :disabled="accountLoading" class="form-select" @change="resetAccountForm">
+                <option value="list">GET /api/accounts · 通用会话列表</option>
+                <option value="session">POST /api/accounts/{plugin} · 通用会话操作</option>
+                <option value="resolve">GET /{plugin}/{param} · 获取专用管理地址</option>
+                <option value="manage">POST /{plugin}/{hash} · 专用管理操作</option>
+              </select>
+            </label>
+            <label v-if="accountMode !== 'list'" class="form-group">插件
+              <select v-model="accountPlugin" :disabled="accountLoading" class="form-select" @change="accountResponse = null; accountParam = ''; accountTarget = ''">
+                <option value="">选择已注册插件</option>
+                <option v-for="plugin in accountPlugins" :key="plugin" :value="plugin">{{ plugin }}</option>
+              </select>
+              <span v-if="!accountPlugins.length" class="auth-hint">健康检查未返回此类插件。</span>
+            </label>
+            <label v-if="accountMode === 'resolve' || accountMode === 'manage'" class="form-group">
+              {{ accountMode === 'resolve' ? '站内稳定标识' : '64 位十六进制 hash' }}
+              <input v-model.trim="accountParam" class="form-input" />
+            </label>
+            <label v-if="accountMode === 'session' || accountMode === 'manage'" class="form-group">请求体（JSON）
+              <textarea v-model="accountBody" class="form-textarea" spellcheck="false" autocomplete="off"></textarea>
+            </label>
+            <div class="form-actions">
+              <button type="button" class="test-button" :disabled="accountLoading" @click="testAccountAPI">
+                {{ accountLoading ? '请求中…' : '发送请求' }}
+              </button>
+            </div>
+          </div>
+          <div class="exchange">
+            <div class="request-preview">
+              <h4>请求预览</h4>
+              <div class="code-block">
+                <pre><code>{{ previewRequest(buildAccountRequest) }}</code></pre>
+                <button type="button" class="copy-btn" aria-label="复制请求" @click="copyToClipboard(previewRequest(buildAccountRequest))">复制</button>
+              </div>
+            </div>
+            <div v-if="accountResponse" class="response-section" aria-live="polite">
+              <h4>响应结果</h4>
+              <div class="response-status" :class="accountResponse.success ? 'success' : 'error'">
+                <span>{{ accountResponse.success ? '请求成功' : '请求失败' }}</span>
+                <span v-if="accountResponse.status" class="status-code">{{ accountResponse.status }}</span>
+              </div>
+              <p v-if="accountTarget" class="auth-hint">浏览器会自动跟随 302。最终路径 <code>{{ accountTarget }}</code></p>
+              <div class="code-block response-body">
+                <pre><code>{{ JSON.stringify(accountResponse.data, null, 2) }}</code></pre>
+                <button class="copy-btn" @click="copyToClipboard(JSON.stringify(accountResponse.data, null, 2))">复制</button>
+              </div>
+            </div>
+          </div>
         </div>
+        <details class="info-card">
+          <summary>操作与请求示例</summary>
+          <p>通用会话请求体上限 128 KiB，状态为 unconfigured、configured 或 expired。</p>
+          <div class="code-block"><pre><code>{"action":"save","cookie":"&lt;会话&gt;","mobile_cookie":"&lt;微博可选&gt;","targets":"&lt;逗号分隔目标&gt;"}
+{"action":"test_search","keyword":"仙逆"}
+{"action":"logout"}</code></pre></div>
+          <p>专用管理先 GET 获取 hash，再 POST 到最终地址。woniu 上限 8 KiB，其余当前为 128 KiB。HTTP 200 时仍须检查 success。</p>
+          <ul class="feature-list">
+            <li>通用动作 get_status（可传 summary_only: true）、logout、test_search（传 keyword，woniu 以外支持 max_results）。</li>
+            <li>qqpd 和 weibo 使用 refresh_qrcode 获取二维码，用 check_login 查询扫码状态。分别用 set_channels（channels）和 set_user_ids（user_ids）保存搜索目标。</li>
+            <li>gying 和 woniu 支持 get_config、update_config（base_url）、login（username、password）。</li>
+            <li>gying 遇到图形验证时，可用 captcha_refresh、captcha_submit 或 captcha_cancel，带上最新的 captcha_id。提交还需人工点选生成的 info。</li>
+          </ul>
+        </details>
       </div>
     </div>
 
     <!-- 通用说明 -->
     <div v-if="activeTab === 'general'" class="api-section">
       <div class="api-header">
-        <h2 class="api-title">📖 通用说明</h2>
+        <h2 class="api-title">通用说明</h2>
       </div>
 
       <div class="api-content">
         <div class="general-info">
           <div class="info-card">
-            <h3>🌐 支持的网盘类型</h3>
+            <h3>支持的网盘类型</h3>
             <div class="cloud-types">
               <span v-for="type in cloudTypes" :key="type.id" class="cloud-tag">
-                <span class="cloud-icon">{{ type.icon }}</span>
                 {{ type.name }}
                 <code>{{ type.id }}</code>
               </span>
@@ -671,19 +794,23 @@
           </div>
 
           <div class="info-card">
-            <h3>⚡ 性能特性</h3>
+            <h3>搜索快照</h3>
             <ul class="feature-list">
-              <li>🚀 高性能并发搜索，支持同时搜索多个TG频道和插件</li>
-              <li>🧠 智能排序算法，基于插件等级、时间新鲜度和关键词匹配</li>
-              <li>💾 分片缓存机制，内存+磁盘双重缓存提升响应速度</li>
-              <li>🔄 异步插件系统，"尽快响应，持续处理"的搜索模式</li>
-              <li>📊 自动网盘类型识别和分类展示</li>
+              <li>可以并发发送 tg 和 all，先展示 tg 快照</li>
+              <li>完整快照返回后，迟到的 tg 响应应丢弃</li>
+              <li>pending_sources 大于零时，按原参数间隔约 2 秒追更</li>
+              <li>设置追更次数上限，换关键词时取消旧请求</li>
+              <li>按快照替换结果，避免重复累加</li>
             </ul>
           </div>
 
           <div class="info-card">
-            <h3>🛡️ 错误处理</h3>
+            <h3>错误处理</h3>
             <div class="error-codes">
+              <div class="error-item"><span class="error-code">401 / 403</span><span>检查令牌、认证开关及管理员权限</span></div>
+              <div class="error-item"><span class="error-code">404 / 405</span><span>核对插件注册情况、路径和方法</span></div>
+              <div class="error-item"><span class="error-code">409</span><span>上游会话不可用，刷新账号状态</span></div>
+              <div class="error-item"><span class="error-code">413 / 415 / 422</span><span>检查请求大小、Content-Type 和字段类型</span></div>
               <div class="error-item">
                 <span class="error-code">400</span>
                 <span>参数错误 - 关键词不能为空或参数格式错误</span>
@@ -693,37 +820,33 @@
                 <span>服务器错误 - 服务内部错误</span>
               </div>
               <div class="error-item">
-                <span class="error-code">429</span>
-                <span>请求过频 - 超过限流阈值</span>
+                <span class="error-code">503</span>
+                <span>服务繁忙时请读取响应体并限制重试次数</span>
               </div>
             </div>
           </div>
 
           <div class="info-card">
-            <h3>💡 使用建议</h3>
+            <h3>使用建议</h3>
             <div class="tips">
               <div class="tip-item">
-                <span class="tip-icon">🎯</span>
                 <div>
                   <strong>关键词优化：</strong>使用准确的关键词能获得更好的搜索结果
                 </div>
               </div>
               <div class="tip-item">
-                <span class="tip-icon">⚡</span>
                 <div>
                   <strong>缓存利用：</strong>相同搜索会使用缓存，设置refresh=true可强制获取最新数据
                 </div>
               </div>
               <div class="tip-item">
-                <span class="tip-icon">🔄</span>
                 <div>
                   <strong>异步模式：</strong>插件搜索采用异步模式，可能会有延迟返回更多结果
                 </div>
               </div>
               <div class="tip-item">
-                <span class="tip-icon">🎛️</span>
                 <div>
-                  <strong>参数调优：</strong>根据需要调整并发数、网盘类型等参数优化搜索效果
+                  <strong>参数调优：</strong>根据需要指定来源和网盘类型。并发由服务端调度。
                 </div>
               </div>
             </div>
@@ -735,7 +858,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, onUnmounted } from 'vue';
 import axios from 'axios';
 import SearchIcon from '@/components/icons/SearchIcon.vue';
 import LockIcon from '@/components/icons/LockIcon.vue';
@@ -750,37 +873,42 @@ const activeTab = ref('search');
 
 // 选项卡配置
 const tabs = [
-  { id: 'search', name: '搜索API', icon: SearchIcon },
-  { id: 'auth', name: '认证API', icon: LockIcon },
+  { id: 'search', name: '搜索', icon: SearchIcon },
+  { id: 'auth', name: '认证', icon: LockIcon },
   { id: 'health', name: '健康检查', icon: HeartbeatIcon },
   { id: 'check', name: '链接检测', icon: FilterIcon },
+  { id: 'accounts', name: '账号管理', icon: null },
   { id: 'general', name: '通用说明', icon: BookIcon }
 ];
 
-// 搜索API参数配置
+// 搜索参数配置
 const searchParams = [
-  { name: 'kw', type: 'string', required: true, description: '搜索关键词' },
-  { name: 'channels', type: 'string[]', required: false, description: '搜索的频道列表，不提供则使用默认配置' },
-  { name: 'conc', type: 'number', required: false, description: '并发搜索数量，不提供则自动设置' },
-  { name: 'refresh', type: 'boolean', required: false, description: '强制刷新，不使用缓存' },
-  { name: 'res', type: 'string', required: false, description: '结果类型：all/results/merge，默认merge' },
+  { name: 'kw', type: 'string', required: true, description: '去除首尾空白后须有内容' },
+  { name: 'channels', type: 'string[]', required: false, description: '频道名列表，最多 512 项，空时使用默认配置' },
+  { name: 'conc', type: 'integer', required: false, description: '兼容字段，并发由服务端调度，可省略' },
+  { name: 'refresh', type: 'boolean', required: false, description: '请求重新采集，追更时用 false' },
+  { name: 'res', type: 'string', required: false, description: 'merged_by_type 按盘合并（别名 merge），results 返回记录，all 返回两种视图' },
   { name: 'src', type: 'string', required: false, description: '数据来源：all/tg/plugin，默认all' },
-  { name: 'plugins', type: 'string[]', required: false, description: '指定搜索的插件列表' },
-  { name: 'cloud_types', type: 'string[]', required: false, description: '指定返回的网盘类型列表' },
+  { name: 'plugins', type: 'string[]', required: false, description: '与已启用插件取交集，忽略大小写，空时使用全部可用插件' },
+  { name: 'cloud_types', type: 'string[]', required: false, description: '只限制 merged_by_type，原始记录仍可含其他盘型' },
   { name: 'tags', type: 'boolean', required: false, description: '请求链接级媒体标签，默认 false。GET 使用 true 或 false，POST 使用 JSON 布尔值' },
-  { name: 'ext', type: 'object', required: false, description: '扩展参数，传递给插件的自定义参数' },
-  { name: 'filter', type: 'object', required: false, description: '过滤配置，格式: {"include":["高码","hdr"],"exclude":["预告","抢先"]}\u3002include为包含关键词列表(OR关系)，exclude为排除关键词列表(OR关系)' }
+  { name: 'validity', type: 'string', required: false, description: '省略时跳过状态组合。all 返回全部，valid_or_unknown 排除失效，valid 仅保留有效' },
+  { name: 'ext', type: 'object', required: false, description: '影响插件缓存键。例如 ikantv、nyaa、thepiratebay 支持 title_en' },
+  { name: 'filter', type: 'object', required: false, description: '过滤配置，格式: {"include":["高码","hdr"],"exclude":["预告","抢先"]}\u3002忽略大小写，组内任一命中。合并视图匹配 note，记录视图匹配标题和作品名' }
 ];
 
-// 搜索API响应字段
+// 搜索响应字段
 const searchResponseFields = [
-  { name: 'total', type: 'number', description: '搜索结果总数' },
+  { name: 'total', type: 'number', description: '过滤后的数量。合并视图统计链接，results 和 all 统计记录，空结果集合可能省略' },
+  { name: 'snapshot_revision', type: 'number', description: '各来源修订号之和' },
+  { name: 'pending_sources', type: 'number', description: '各来源待完成数之和' },
+  { name: 'sources', type: 'object', description: '各来源的 generation、revision、pending 和 state' },
   { name: 'tags_version', type: 'number', description: '媒体标签格式版本。启用并可返回时为 1' },
   { name: 'results', type: 'object[]', description: '搜索结果数组，包含详细信息' },
   { name: 'results[].message_id', type: 'string', description: 'TG消息ID' },
   { name: 'results[].unique_id', type: 'string', description: '全局唯一ID' },
   { name: 'results[].channel', type: 'string', description: '来源频道名称' },
-  { name: 'results[].datetime', type: 'string', description: '发布时间（ISO 8601 格式），插件缺失时使用本批次搜索时间，缓存命中时沿用该时间' },
+  { name: 'results[].datetime', type: 'string', description: '可选发布时间（ISO 8601）' },
   { name: 'results[].title', type: 'string', description: '消息标题' },
   { name: 'results[].content', type: 'string', description: '消息内容' },
   { name: 'results[].links', type: 'object[]', description: '包含的网盘链接数组' },
@@ -788,7 +916,7 @@ const searchResponseFields = [
   { name: 'results[].links[].url', type: 'string', description: '网盘链接地址' },
   { name: 'results[].links[].password', type: 'string', description: '提取码/密码' },
   { name: 'results[].links[].datetime', type: 'string', description: '链接更新时间（缺失时省略）' },
-  { name: 'results[].links[].work_title', type: 'string', description: '作品标题(可选) - 用于区分同一消息中多个作品的链接。≤4个链接时使用相同标题，>4个链接时智能识别每个链接对应的作品标题' },
+  { name: 'results[].links[].work_title', type: 'string', description: '可选作品名，一帖多作品时优先展示链接自己的作品名' },
   { name: 'results[].links[].tags', type: 'string[]', description: '该链接文案声明的媒体规格，例如 4K、DV P7、HEVC' },
   { name: 'results[].tags', type: 'string[]', description: '消息标签(可选)' },
   { name: 'results[].images', type: 'string[]', description: '图片链接(可选)' },
@@ -797,39 +925,66 @@ const searchResponseFields = [
   { name: 'merged_by_type.{type}[].url', type: 'string', description: '网盘链接地址' },
   { name: 'merged_by_type.{type}[].password', type: 'string', description: '提取码/密码' },
   { name: 'merged_by_type.{type}[].note', type: 'string', description: '资源说明/标题' },
-  { name: 'merged_by_type.{type}[].datetime', type: 'string', description: '优先使用链接更新时间，其次使用记录发布时间，插件两者都缺失时使用本批次搜索时间' },
+  { name: 'merged_by_type.{type}[].datetime', type: 'string', description: '可选 ISO 8601 时间' },
   { name: 'merged_by_type.{type}[].source', type: 'string', description: '数据来源(tg:频道名 或 plugin:插件名)' },
   { name: 'merged_by_type.{type}[].tags', type: 'string[]', description: '该合并项采用的来源链接的媒体标签' },
+  { name: 'merged_by_type.{type}[].validity / results[].links[].validity', type: 'object', description: '请求 validity 时可返回已有观测，状态为 valid、invalid 或 unknown' },
+  { name: 'merged_by_type.{type}[].activity', type: 'object', description: '可选磁力活跃度观测' },
   { name: 'merged_by_type.{type}[].images', type: 'string[]', description: '图片链接(可选)' }
 ];
 
 // 健康检查响应字段
 const healthResponseFields = [
+  { name: 'management_plugins / account_session_plugins', type: 'string[]', description: '可用的插件专用管理和通用会话插件 ID' },
+  { name: 'magnet_activity_version / magnet_activity_mode', type: 'number / string', description: '可选，支持磁力活跃度时为 1 和 public' },
+  { name: 'tg / resources / liveness', type: 'object', description: '频道可达性、缓存与资源指标、来源存活状态' },
   { name: 'status', type: 'string', description: '服务状态，"ok"表示正常' },
   { name: 'plugins_enabled', type: 'boolean', description: '插件是否启用' },
   { name: 'plugin_count', type: 'number', description: '已启用的搜索插件数量' },
   { name: 'plugins', type: 'string[]', description: '已启用的搜索插件列表，账号插件需登录并完成配置后才能参与搜索' },
   { name: 'channels', type: 'string[]', description: '配置的频道列表' },
   { name: 'channels_count', type: 'number', description: '频道数量' },
-  { name: 'auth_enabled', type: 'boolean', description: '是否启用认证功能（true=已启用，所有API需要token；false=未启用，不需要token）' }
+  { name: 'auth_enabled', type: 'boolean', description: '是否启用认证。健康检查、登录和退出接口公开' }
 ];
 
 const checkParams = [
-  { name: 'items', type: 'object[]', required: true, description: '待检测链接数组，至少提供一项' },
-  { name: 'items[].disk_type', type: 'string', required: true, description: '支持检测的网盘类型有 ' + Array.from(supportedDetectionDiskTypes).join('、') },
+  { name: 'items', type: 'object[]', required: true, description: '待检测链接数组，1 至 256 项' },
+  { name: 'items[].disk_type', type: 'string', required: true, description: '磁力使用 magnet，主动验链支持的网盘有 ' + Array.from(supportedDetectionDiskTypes).join('、') },
   { name: 'items[].url', type: 'string', required: true, description: '完整分享链接' },
   { name: 'items[].password', type: 'string', required: false, description: '提取码，未拼接进链接时可传' },
+  { name: 'items[].source', type: 'string', required: false, description: '磁力使用搜索返回的原始来源' },
+  { name: 'items[].magnet_activity / magnet_details / activity_plan', type: 'string / boolean / object', required: false, description: '磁力模式、明细开关及从 status 获取的完整计划' },
   { name: 'proxy_url', type: 'string', required: false, description: '请求根节点的公网代理地址，支持 http://、https://、socks5://、socks5h://' },
   { name: 'proxy', type: 'string', required: false, description: 'proxy_url 的兼容别名；同时传入时以 proxy_url 为准' },
-  { name: 'view_token', type: 'string', required: false, description: '前端视图标识，可选' }
+  { name: 'view_token', type: 'string', required: false, description: '兼容字段，可省略' }
 ];
 
-const checkResponseFields = [
+const checkExamples = {
+  status: { results: [{ status: 'unknown' }] },
+  links: {
+    results: [{
+      disk_type: 'quark', url: 'https://pan.quark.cn/s/demo', normalized_url: 'https://pan.quark.cn/s/demo',
+      state: 'ok', cache_hit: false, checked_at: 1800000000000, expires_at: 1800086400000,
+      validity: { status: 'valid', checked_at: 1800000000000, expires_at: 1800086400000 },
+      summary: '链接有效'
+    }]
+  }
+};
+
+const statusResponseFields = [
+  { name: 'results', type: 'object[]', description: '查询结果按 items 的输入顺序返回' },
+  { name: 'results[].status', type: 'string', description: 'valid、invalid 或 unknown。无观测时为 unknown' },
+  { name: 'results[].checked_at / expires_at', type: 'number', description: '观测和有效期限，可省略，Unix 毫秒' },
+  { name: 'results[].activity / activity_plan', type: 'object', description: '可选磁力观测与本次查询计划' }
+];
+
+const linkResponseFields = [
   { name: 'results', type: 'object[]', description: '检测结果数组' },
   { name: 'results[].disk_type', type: 'string', description: '网盘类型' },
   { name: 'results[].url', type: 'string', description: '原始链接' },
   { name: 'results[].normalized_url', type: 'string', description: '规范化后的链接' },
   { name: 'results[].state', type: 'string', description: '检测状态：ok / bad / locked / unsupported / uncertain' },
+  { name: 'results[].validity / activity', type: 'object', description: '统一有效性对象与可选的磁力活跃度观测' },
   { name: 'results[].summary', type: 'string', description: '状态说明' },
   { name: 'results[].cache_hit', type: 'boolean', description: '是否命中缓存' },
   { name: 'results[].checked_at', type: 'number', description: '检测时间戳（毫秒）' },
@@ -838,39 +993,43 @@ const checkResponseFields = [
 
 // 网盘类型配置
 const cloudTypes = [
-  { id: 'baidu', name: '百度网盘', icon: '🔵' },
-  { id: 'aliyun', name: '阿里云盘', icon: '🟠' },
-  { id: 'quark', name: '夸克网盘', icon: '🟡' },
-  { id: 'guangya', name: '光鸭云盘', icon: '🦆' },
-  { id: 'tianyi', name: '天翼云盘', icon: '🔴' },
-  { id: 'uc', name: 'UC网盘', icon: '🟢' },
-  { id: 'mobile', name: '移动云盘', icon: '🔵' },
-  { id: '115', name: '115网盘', icon: '🟣' },
-  { id: 'pikpak', name: 'PikPak', icon: '🌈' },
-  { id: 'xunlei', name: '迅雷网盘', icon: '⚡' },
-  { id: '123', name: '123网盘', icon: '🎯' },
-  { id: 'magnet', name: '磁力链接', icon: '🧲' },
-  { id: 'ed2k', name: '电驴链接', icon: '🔗' }
+  { id: 'baidu', name: '百度网盘' },
+  { id: 'aliyun', name: '阿里云盘' },
+  { id: 'quark', name: '夸克网盘' },
+  { id: 'guangya', name: '光鸭云盘' },
+  { id: 'tianyi', name: '天翼云盘' },
+  { id: 'uc', name: 'UC网盘' },
+  { id: 'mobile', name: '移动云盘' },
+  { id: '115', name: '115网盘' },
+  { id: 'pikpak', name: 'PikPak' },
+  { id: 'xunlei', name: '迅雷网盘' },
+  { id: '123', name: '123网盘' },
+  { id: 'magnet', name: '磁力链接' },
+  { id: 'ed2k', name: '电驴链接' }
 ];
 
 const detectableCloudTypes = cloudTypes.filter((type) =>
-  supportedDetectionDiskTypes.has(type.id)
+  supportedDetectionDiskTypes.has(type.id) || type.id === 'magnet'
 );
 
 // 搜索表单数据
 const searchMethod = ref('POST');
-const searchForm = ref({
+const defaultSearchForm = () => ({
   kw: '',
   channels: '',
   plugins: '',
-  conc: null as number | null,
+  conc: '' as number | string,
+  tags: false,
+  validity: '',
   refresh: false,
-  res: 'merge',
+  res: 'merged_by_type',
   src: 'all',
   cloud_types: '',
   ext: '',
   filter: ''
 });
+
+const searchForm = ref(defaultSearchForm());
 
 // 加载状态
 const searchLoading = ref(false);
@@ -878,10 +1037,10 @@ const healthLoading = ref(false);
 const checkLoading = ref(false);
 
 // 响应数据
-const searchResponse = ref<any>(null);
+const searchResponse = ref<DebugResponse | null>(null);
 const healthResponse = ref<any>(null);
-const authResponse = ref<any>(null);
-const checkResponse = ref<any>(null);
+const authResponse = ref<DebugResponse | null>(null);
+const checkResponse = ref<DebugResponse | null>(null);
 
 // 认证相关状态
 const authMethod = ref<'login' | 'verify' | 'logout'>('login');
@@ -893,8 +1052,16 @@ const authForm = ref({
 const createCheckItem = () => ({
   disk_type: 'quark',
   url: '',
-  password: ''
+  password: '',
+  source: '',
+  magnet_activity: '',
+  magnet_details: false,
+  activity_plan: ''
 });
+
+const checkMethod = ref<'status' | 'links'>('status');
+const checkPath = computed(() => '/api/check/' + checkMethod.value);
+const checkResponseFields = computed(() => checkMethod.value === 'status' ? statusResponseFields : linkResponseFields);
 
 const checkForm = ref({
   view_token: '',
@@ -903,195 +1070,134 @@ const checkForm = ref({
 });
 const authLoading = ref(false);
 const debugToken = ref(''); // 调试获取的token
-const authToken = ref(''); // 用户在搜索API中手动输入的token
+const authToken = ref(''); // 用户在搜索中手动输入的token
 const authEnabled = ref<boolean>(false); // 后端是否启用认证
 
 // 获取当前存储的token（避免在模板中直接访问localStorage）
-const storedToken = computed(() => {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    return localStorage.getItem('auth_token');
-  }
-  return null;
-});
+const storedToken = ref(localStorage.getItem('auth_token'));
 
 // 获取有效的token（按优先级）
 const effectiveToken = computed(() => {
-  return authToken.value || debugToken.value || storedToken.value || '';
+  return authToken.value.trim() || debugToken.value || storedToken.value || '';
 });
 
 // token状态提示
 const tokenStatus = computed(() => {
-  if (authToken.value) return '🔵 使用手动输入的token';
-  if (debugToken.value) return '🟢 使用调试获取的token';
-  if (storedToken.value) return '🟡 使用当前登录token';
-  if (authEnabled.value) return '🔴 后端已启用认证：必须填写token（请先登录或在认证API调试获取）';
-  return '⚪ 后端未启用认证：留空即可，无需填写token';
+  if (authToken.value.trim()) return '使用手动令牌';
+  if (debugToken.value) return '使用调试令牌';
+  if (storedToken.value) return '使用登录令牌';
+  if (authEnabled.value) return '请登录或填写令牌';
+  return '认证已关闭，可留空';
 });
 
-// token字段标题
-const tokenFieldTitle = computed(() => {
-  if (authEnabled.value) {
-    return '🔑 认证令牌 (后端启用认证时必填)';
+type DebugRequest = { method: 'GET' | 'POST'; url: string; body?: object; authenticated?: boolean };
+type DebugResponse = { success: boolean; status: number; data: unknown; target?: string };
+
+function readObject(text: string, field: string): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(text);
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      return value as Record<string, unknown>;
+    }
+  } catch {
+    // Use the same validation message for malformed JSON and non-object values.
   }
-  return '🔑 认证令牌 (后端未启用认证时不用填)';
-});
+  throw new Error(field + ' 必须是 JSON 对象');
+}
 
-// 生成搜索请求预览
-const generateSearchRequest = () => {
-  const token = effectiveToken.value;
-  const authHeader = token ? `Authorization: Bearer ${token}\n` : '';
-  
-  if (searchMethod.value === 'POST') {
-    const payload: any = {
-      kw: searchForm.value.kw || 'example'
+function previewRequest(build: () => DebugRequest) {
+  try {
+    const { method, url, body, authenticated } = build();
+    const lines = [method + ' ' + url];
+    if (authenticated && (effectiveToken.value || authEnabled.value)) {
+      lines.push('Authorization: Bearer <token>');
+    }
+    if (body) {
+      const hideCredentials = url === '/api/auth/login' || url.startsWith('/api/accounts/') || !url.startsWith('/api/');
+      const json = JSON.stringify(body, (key, value) => {
+        if (hideCredentials && ['password', 'cookie', 'mobile_cookie'].includes(key)) return '<已隐藏>';
+        return value;
+      }, 2);
+      lines.push('Content-Type: application/json', '', json);
+    }
+    return lines.join('\n');
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+async function sendRequest(build: () => DebugRequest): Promise<DebugResponse> {
+  try {
+    const { method, url, body, authenticated } = build();
+    const token = authenticated ? effectiveToken.value : '';
+    const response = await axios.request({
+      method, url, data: body,
+      headers: token ? { Authorization: 'Bearer ' + token } : undefined
+    });
+    return {
+      success: response.data?.success !== false && response.data?.valid !== false,
+      status: response.status,
+      data: response.data,
+      target: response.request?.responseURL
     };
-    
-    if (searchForm.value.channels) {
-      payload.channels = searchForm.value.channels.split(',').map(c => c.trim());
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      return { success: false, status: error.response?.status ?? 0, data: error.response?.data ?? { message: error.message } };
     }
-    if (searchForm.value.plugins) {
-      payload.plugins = searchForm.value.plugins.split(',').map(c => c.trim());
-    }
-    if (searchForm.value.conc) payload.conc = searchForm.value.conc;
-    if (searchForm.value.refresh) payload.refresh = searchForm.value.refresh;
-    if (searchForm.value.res !== 'merge') payload.res = searchForm.value.res;
-    if (searchForm.value.src !== 'all') payload.src = searchForm.value.src;
-    if (searchForm.value.cloud_types) {
-      payload.cloud_types = searchForm.value.cloud_types.split(',').map(c => c.trim());
-    }
-    if (searchForm.value.ext) {
-      try {
-        payload.ext = JSON.parse(searchForm.value.ext);
-      } catch (e) {
-        // 忽略JSON解析错误
-      }
-    }
-    if (searchForm.value.filter) {
-      try {
-        payload.filter = JSON.parse(searchForm.value.filter);
-      } catch (e) {
-        // 忽略JSON解析错误
-      }
-    }
+    return { success: false, status: 0, data: { message: (error as Error).message } };
+  }
+}
 
-    return `POST /api/search
-${authHeader}Content-Type: application/json
+function buildSearchRequest(): DebugRequest {
+  const form = searchForm.value;
+  const kw = form.kw.trim();
+  if (!kw) throw new Error('请输入搜索关键词');
 
-${JSON.stringify(payload, null, 2)}`;
-  } else {
+  const body: Record<string, unknown> = { kw, src: form.src, res: form.res };
+  for (const key of ['channels', 'plugins', 'cloud_types'] as const) {
+    if ((key === 'channels' && form.src === 'plugin') || (key === 'plugins' && form.src === 'tg')) continue;
+    const values = form[key].split(',').map(value => value.trim()).filter(Boolean);
+    if (key === 'channels' && values.length > 512) throw new Error('频道最多 512 项');
+    if (values.length) body[key] = values;
+  }
+  for (const key of ['ext', 'filter'] as const) {
+    if (form[key].trim()) body[key] = readObject(form[key], key);
+  }
+  if (form.conc !== '') {
+    if (!Number.isInteger(form.conc)) throw new Error('conc 必须为整数');
+    body.conc = form.conc;
+  }
+  if (form.refresh) body.refresh = true;
+  if (form.tags) body.tags = true;
+  if (form.validity) body.validity = form.validity;
+
+  if (searchMethod.value === 'GET') {
     const params = new URLSearchParams();
-    params.append('kw', searchForm.value.kw || 'example');
-    
-    if (searchForm.value.channels) params.append('channels', searchForm.value.channels);
-    if (searchForm.value.plugins) params.append('plugins', searchForm.value.plugins);
-    if (searchForm.value.conc) params.append('conc', searchForm.value.conc.toString());
-    if (searchForm.value.refresh) params.append('refresh', 'true');
-    if (searchForm.value.res !== 'merge') params.append('res', searchForm.value.res);
-    if (searchForm.value.src !== 'all') params.append('src', searchForm.value.src);
-    if (searchForm.value.cloud_types) params.append('cloud_types', searchForm.value.cloud_types);
-    if (searchForm.value.ext) params.append('ext', searchForm.value.ext);
-    if (searchForm.value.filter) params.append('filter', searchForm.value.filter);
-
-    return `GET /api/search?${params.toString()}
-${authHeader}`;
+    for (const [key, value] of Object.entries(body)) {
+      params.set(key, Array.isArray(value) ? value.join(',') : typeof value === 'object' ? JSON.stringify(value) : String(value));
+    }
+    return { method: 'GET', url: '/api/search?' + params, authenticated: true };
   }
-};
+  return { method: 'POST', url: '/api/search', body, authenticated: true };
+}
 
-// 测试搜索API
+const generateSearchRequest = () => previewRequest(buildSearchRequest);
+
 const testSearchAPI = async () => {
-  if (!searchForm.value.kw) {
-    alert('请输入搜索关键词');
-    return;
-  }
-
   searchLoading.value = true;
   searchResponse.value = null;
-
-  try {
-    const token = effectiveToken.value;
-    const headers: any = {};
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-    
-    let response;
-    
-    if (searchMethod.value === 'POST') {
-      const payload: any = {
-        kw: searchForm.value.kw
-      };
-      
-      if (searchForm.value.channels) {
-        payload.channels = searchForm.value.channels.split(',').map(c => c.trim());
-      }
-      if (searchForm.value.plugins) {
-        payload.plugins = searchForm.value.plugins.split(',').map(c => c.trim());
-      }
-      if (searchForm.value.conc) payload.conc = searchForm.value.conc;
-      if (searchForm.value.refresh) payload.refresh = searchForm.value.refresh;
-      if (searchForm.value.res !== 'merge') payload.res = searchForm.value.res;
-      if (searchForm.value.src !== 'all') payload.src = searchForm.value.src;
-      if (searchForm.value.cloud_types) {
-        payload.cloud_types = searchForm.value.cloud_types.split(',').map(c => c.trim());
-      }
-      if (searchForm.value.ext) {
-        try {
-          payload.ext = JSON.parse(searchForm.value.ext);
-        } catch (e) {
-          alert('扩展参数JSON格式错误');
-          return;
-        }
-      }
-      if (searchForm.value.filter) {
-        try {
-          payload.filter = JSON.parse(searchForm.value.filter);
-        } catch (e) {
-          alert('过滤配置JSON格式错误');
-          return;
-        }
-      }
-
-      response = await axios.post('/api/search', payload, { headers });
-    } else {
-      const params = new URLSearchParams();
-      params.append('kw', searchForm.value.kw);
-      
-      if (searchForm.value.channels) params.append('channels', searchForm.value.channels);
-      if (searchForm.value.plugins) params.append('plugins', searchForm.value.plugins);
-      if (searchForm.value.conc) params.append('conc', searchForm.value.conc.toString());
-      if (searchForm.value.refresh) params.append('refresh', 'true');
-      if (searchForm.value.res !== 'merge') params.append('res', searchForm.value.res);
-      if (searchForm.value.src !== 'all') params.append('src', searchForm.value.src);
-      if (searchForm.value.cloud_types) params.append('cloud_types', searchForm.value.cloud_types);
-      if (searchForm.value.ext) params.append('ext', searchForm.value.ext);
-      if (searchForm.value.filter) params.append('filter', searchForm.value.filter);
-
-      response = await axios.get(`/api/search?${params.toString()}`, { headers });
-    }
-
-    searchResponse.value = {
-      success: true,
-      status: response.status,
-      data: response.data
-    };
-  } catch (error: any) {
-    searchResponse.value = {
-      success: false,
-      status: error.response?.status || 0,
-      data: error.response?.data || { message: error.message }
-    };
-  } finally {
-    searchLoading.value = false;
-  }
+  searchResponse.value = await sendRequest(buildSearchRequest);
+  searchLoading.value = false;
 };
 
-// 测试健康检查API
+// 测试健康检查
 const testHealthAPI = async () => {
   healthLoading.value = true;
   healthResponse.value = null;
 
   try {
     const response = await axios.get('/api/health');
+    if (response.data && typeof response.data === 'object') updateCapabilities(response.data);
     healthResponse.value = {
       success: true,
       status: response.status,
@@ -1117,98 +1223,37 @@ const removeCheckItem = (index: number) => {
   checkForm.value.items.splice(index, 1);
 };
 
-const generateCheckRequest = () => {
-  const token = effectiveToken.value;
-  const authHeader = token ? `Authorization: Bearer ${token}\n` : '';
+function buildCheckRequest(): DebugRequest {
+  const form = checkForm.value;
+  if (form.items.length < 1 || form.items.length > 256) throw new Error('检测项须为 1–256 项');
+  const items = form.items.map((item, index) => {
+    const url = item.url.trim();
+    if (!url) throw new Error('请填写第 ' + (index + 1) + ' 项的链接');
+    const result: Record<string, unknown> = { disk_type: item.disk_type, url };
+    if (item.password.trim()) result.password = item.password.trim();
+    if (item.disk_type === 'magnet') {
+      if (item.source.trim()) result.source = item.source.trim();
+      if (item.magnet_activity) result.magnet_activity = item.magnet_activity;
+      if (item.magnet_details) result.magnet_details = true;
+      if (checkMethod.value === 'links' && item.activity_plan.trim()) {
+        result.activity_plan = readObject(item.activity_plan, 'activity_plan');
+      }
+    }
+    return result;
+  });
+  const body: Record<string, unknown> = { items };
+  if (form.proxy_url.trim()) body.proxy_url = form.proxy_url.trim();
+  if (form.view_token.trim()) body.view_token = form.view_token.trim();
+  return { method: 'POST', url: checkPath.value, body, authenticated: true };
+}
 
-  const payload = {
-    items: checkForm.value.items
-      .filter((item) => item.disk_type || item.url || item.password)
-      .map((item) => {
-        const result: Record<string, string> = {
-          disk_type: item.disk_type || 'quark',
-          url: item.url || 'https://pan.quark.cn/s/example'
-        };
-
-        if (item.password.trim()) {
-          result.password = item.password.trim();
-        }
-
-        return result;
-      }),
-    ...(checkForm.value.proxy_url.trim() ? { proxy_url: checkForm.value.proxy_url.trim() } : {}),
-    ...(checkForm.value.view_token.trim() ? { view_token: checkForm.value.view_token.trim() } : {})
-  };
-
-  return `POST /api/check/links
-${authHeader}Content-Type: application/json
-
-${JSON.stringify(payload, null, 2)}`;
-};
+const generateCheckRequest = () => previewRequest(buildCheckRequest);
 
 const testCheckAPI = async () => {
-  const items = checkForm.value.items
-    .map((item) => ({
-      disk_type: item.disk_type.trim(),
-      url: item.url.trim(),
-      password: item.password.trim()
-    }))
-    .filter((item) => item.disk_type || item.url || item.password);
-
-  if (!items.length) {
-    alert('请至少填写一个检测项');
-    return;
-  }
-
-  const hasInvalid = items.some((item) => !item.disk_type || !item.url);
-  if (hasInvalid) {
-    alert('每个检测项都需要填写网盘类型和链接');
-    return;
-  }
-
   checkLoading.value = true;
   checkResponse.value = null;
-
-  try {
-    const token = effectiveToken.value;
-    const headers: Record<string, string> = {};
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-
-    const payload = {
-      items: items.map((item) => {
-        const result: Record<string, string> = {
-          disk_type: item.disk_type,
-          url: item.url
-        };
-
-        if (item.password) {
-          result.password = item.password;
-        }
-
-        return result;
-      }),
-      ...(checkForm.value.proxy_url.trim() ? { proxy_url: checkForm.value.proxy_url.trim() } : {}),
-      ...(checkForm.value.view_token.trim() ? { view_token: checkForm.value.view_token.trim() } : {})
-    };
-
-    const response = await axios.post('/api/check/links', payload, { headers });
-
-    checkResponse.value = {
-      success: true,
-      status: response.status,
-      data: response.data
-    };
-  } catch (error: any) {
-    checkResponse.value = {
-      success: false,
-      status: error.response?.status || 0,
-      data: error.response?.data || { message: error.message }
-    };
-  } finally {
-    checkLoading.value = false;
-  }
+  checkResponse.value = await sendRequest(buildCheckRequest);
+  checkLoading.value = false;
 };
 
 // 数据来源变化处理
@@ -1225,94 +1270,37 @@ const onSourceChange = () => {
 
 // 清空搜索表单
 const clearSearchForm = () => {
-  searchForm.value = {
-    kw: '',
-    channels: '',
-    plugins: '',
-    conc: null,
-    refresh: false,
-    res: 'merge',
-    src: 'all',
-    cloud_types: '',
-    ext: '',
-    filter: ''
-  };
+  searchForm.value = defaultSearchForm();
   searchResponse.value = null;
 };
 
-// 生成认证请求预览
-const generateAuthRequest = () => {
-  if (authMethod.value === 'login') {
-    const payload = {
-      username: authForm.value.username || 'example',
-      password: authForm.value.password || 'password'
-    };
-    return `POST /api/auth/login
-Content-Type: application/json
-
-${JSON.stringify(payload, null, 2)}`;
-  } else if (authMethod.value === 'verify') {
-    const token = debugToken.value || localStorage.getItem('auth_token') || 'your_token_here';
-    return `POST /api/auth/verify
-Authorization: Bearer ${token}`;
-  } else {
-    return `POST /api/auth/logout`;
+function buildAuthRequest(): DebugRequest {
+  const action = authMethod.value;
+  if (action === 'login') {
+    const { username, password } = authForm.value;
+    if (!username.trim() || !password) throw new Error('请输入用户名和密码');
+    return { method: 'POST', url: '/api/auth/login', body: { username, password } };
   }
-};
+  return { method: 'POST', url: '/api/auth/' + action, authenticated: action === 'verify' };
+}
 
-// 测试认证API
+const generateAuthRequest = () => previewRequest(buildAuthRequest);
+
 const testAuthAPI = async () => {
+  const action = authMethod.value;
   authLoading.value = true;
   authResponse.value = null;
-
-  try {
-    let response;
-    
-    if (authMethod.value === 'login') {
-      if (!authForm.value.username || !authForm.value.password) {
-        alert('请输入用户名和密码');
-        authLoading.value = false;
-        return;
-      }
-      
-      response = await axios.post('/api/auth/login', {
-        username: authForm.value.username,
-        password: authForm.value.password
-      });
-      
-      // 登录成功，保存调试token并自动填充到搜索API
-      if (response.data.token) {
-        debugToken.value = response.data.token;
-        // 如果用户没有手动输入token，则不需要设置 authToken
-        // 因为 effectiveToken 会自动使用 debugToken
-      }
-    } else if (authMethod.value === 'verify') {
-      const token = debugToken.value || localStorage.getItem('auth_token');
-      response = await axios.post('/api/auth/verify', {}, {
-        headers: {
-          Authorization: `Bearer ${token}`
-        }
-      });
-    } else {
-      response = await axios.post('/api/auth/logout');
-      debugToken.value = '';
-      authToken.value = '';
-    }
-
-    authResponse.value = {
-      success: true,
-      status: response.status,
-      data: response.data
-    };
-  } catch (error: any) {
-    authResponse.value = {
-      success: false,
-      status: error.response?.status || 0,
-      data: error.response?.data || { message: error.message }
-    };
-  } finally {
-    authLoading.value = false;
+  const response = await sendRequest(buildAuthRequest);
+  authResponse.value = response;
+  if (response.success && action === 'login') {
+    const data = response.data as { token?: string };
+    if (data.token) debugToken.value = data.token;
   }
+  if (response.success && action === 'logout') {
+    debugToken.value = '';
+    authToken.value = '';
+  }
+  authLoading.value = false;
 };
 
 // 清空认证表单
@@ -1325,6 +1313,7 @@ const clearAuthForm = () => {
 };
 
 const clearCheckForm = () => {
+  checkMethod.value = 'status';
   checkForm.value = {
     view_token: '',
     proxy_url: '',
@@ -1334,12 +1323,73 @@ const clearCheckForm = () => {
 };
 
 // 加载健康状态并检查认证状态
+const managementPlugins = ref<string[]>([]);
+const sessionPlugins = ref<string[]>([]);
+const accountMode = ref<'list' | 'session' | 'resolve' | 'manage'>('list');
+const accountPlugin = ref('');
+const accountParam = ref('');
+const accountBody = ref('');
+const accountResponse = ref<DebugResponse | null>(null);
+const accountLoading = ref(false);
+const accountPlugins = computed(() => accountMode.value === 'session' ? sessionPlugins.value : managementPlugins.value);
+const accountTarget = ref('');
+
+function resetAccountForm() {
+  accountPlugin.value = '';
+  accountParam.value = '';
+  accountTarget.value = '';
+  accountResponse.value = null;
+  accountBody.value = accountMode.value === 'session'
+    ? JSON.stringify({ action: 'test_search', keyword: '仙逆' }, null, 2)
+    : JSON.stringify({ action: 'get_status', summary_only: true }, null, 2);
+}
+
+function buildAccountRequest(): DebugRequest {
+  const mode = accountMode.value;
+  if (mode === 'list') return { method: 'GET', url: '/api/accounts', authenticated: true };
+  const plugin = accountPlugin.value;
+  if (!accountPlugins.value.includes(plugin) || !/^[a-z0-9_]+$/.test(plugin)) throw new Error('请选择已注册的插件');
+  const param = accountParam.value.trim();
+  if (mode === 'resolve') {
+    if (!param || /[\/\\]/.test(param) || param === '.' || param === '..') throw new Error('请填写单个路径段作为标识');
+    return { method: 'GET', url: '/' + plugin + '/' + encodeURIComponent(param), authenticated: true };
+  }
+  if (mode === 'manage' && !/^[a-f0-9]{64}$/i.test(param)) throw new Error('管理地址须使用 64 位十六进制 hash');
+  const body = readObject(accountBody.value, '请求体');
+  if (typeof body.action !== 'string' || !body.action.trim()) throw new Error('请求体须包含 action');
+  const url = mode === 'session' ? '/api/accounts/' + plugin : '/' + plugin + '/' + param;
+  return { method: 'POST', url, body, authenticated: true };
+}
+
+async function testAccountAPI() {
+  const mode = accountMode.value;
+  const plugin = accountPlugin.value;
+  accountLoading.value = true;
+  accountResponse.value = null;
+  accountTarget.value = '';
+  const response = await sendRequest(buildAccountRequest);
+  if (mode === accountMode.value && plugin === accountPlugin.value) {
+    accountResponse.value = response;
+    if (response.success && mode === 'resolve' && response.target) {
+      const path = new URL(response.target, window.location.origin).pathname;
+      if (path.startsWith('/' + plugin + '/') && /^[a-f0-9]{64}$/i.test(path.split('/').pop() ?? '')) {
+        accountTarget.value = path;
+      }
+    }
+  }
+  accountLoading.value = false;
+}
+
+function updateCapabilities(data: Record<string, unknown>) {
+  authEnabled.value = data.auth_enabled === true;
+  managementPlugins.value = Array.isArray(data.management_plugins) ? data.management_plugins.filter((id): id is string => typeof id === 'string') : [];
+  sessionPlugins.value = Array.isArray(data.account_session_plugins) ? data.account_session_plugins.filter((id): id is string => typeof id === 'string') : [];
+}
+
 const loadHealthStatus = async () => {
   try {
     const response = await axios.get('/api/health');
-    if (response.data && typeof response.data.auth_enabled === 'boolean') {
-      authEnabled.value = response.data.auth_enabled;
-    }
+    if (response.data && typeof response.data === 'object') updateCapabilities(response.data);
   } catch (error) {
     console.error('获取健康状态失败:', error);
   }
@@ -1348,7 +1398,10 @@ const loadHealthStatus = async () => {
 // 组件加载时获取健康状态
 loadHealthStatus();
 
-// 复制到剪贴板（支持降级处理）
+const copyMessage = ref('');
+let copyTimer: ReturnType<typeof setTimeout>;
+onUnmounted(() => clearTimeout(copyTimer));
+
 const copyToClipboard = async (text: string) => {
   let success = false;
   
@@ -1382,926 +1435,252 @@ const copyToClipboard = async (text: string) => {
     }
   }
   
-  if (success) {
-    // 创建临时的成功提示
-    const toast = document.createElement('div');
-    toast.textContent = '✅ 已复制到剪贴板!';
-    toast.style.cssText = `
-      position: fixed;
-      top: 20px;
-      right: 20px;
-      background: #059669;
-      color: white;
-      padding: 12px 20px;
-      border-radius: 8px;
-      z-index: 10000;
-      font-size: 14px;
-      font-weight: 500;
-      box-shadow: 0 4px 12px rgba(5, 150, 105, 0.3);
-      animation: slideIn 0.3s ease-out;
-    `;
-    
-    // 添加CSS动画
-    if (!document.querySelector('#toast-styles')) {
-      const style = document.createElement('style');
-      style.id = 'toast-styles';
-      style.textContent = `
-        @keyframes slideIn {
-          from { transform: translateX(100%); opacity: 0; }
-          to { transform: translateX(0); opacity: 1; }
-        }
-        @keyframes slideOut {
-          from { transform: translateX(0); opacity: 1; }
-          to { transform: translateX(100%); opacity: 0; }
-        }
-      `;
-      document.head.appendChild(style);
-    }
-    
-    document.body.appendChild(toast);
-    
-    // 3秒后移除
-    setTimeout(() => {
-      toast.style.animation = 'slideOut 0.3s ease-out';
-      setTimeout(() => {
-        if (toast.parentNode) {
-          toast.parentNode.removeChild(toast);
-        }
-      }, 300);
-    }, 3000);
-  } else {
-    // 复制失败提示
-    alert('复制失败，请手动复制');
-  }
+  copyMessage.value = success ? '已复制' : '复制失败，请手动复制';
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => { copyMessage.value = ''; }, 1800);
 };
 </script>
 
 <style scoped>
 .api-docs {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 1rem 2rem 2rem;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --line: 1px solid hsl(var(--border));
+  --quiet: hsl(var(--muted-foreground));
+  --blue: #2563eb;
+  --tint: hsl(var(--primary) / 0.08);
+  max-width: 1180px;
+  margin-inline: auto;
+  font-size: 14px;
+  line-height: 1.55;
+  color: hsl(var(--foreground));
+  overflow-wrap: anywhere;
+}
+
+.api-tabs, .tab-button, .api-header, .api-methods, .form-actions,
+.check-actions, .check-item-head, .auth-input-wrapper, .response-status,
+.cloud-types, .cloud-tag, .error-item, .flag-group label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .api-tabs {
-  display: flex;
-  gap: 0.5rem;
-  margin-bottom: 2rem;
-  border-bottom: 1px solid hsl(var(--border));
   overflow-x: auto;
-  scrollbar-width: thin;
-  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  gap: 4px;
+  padding-bottom: 10px;
 }
-
-.api-tabs::-webkit-scrollbar {
-  height: 3px;
-}
-
-.api-tabs::-webkit-scrollbar-track {
-  background: hsl(var(--muted) / 0.3);
-}
-
-.api-tabs::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground) / 0.3);
-  border-radius: 3px;
-}
-
+.api-tabs::-webkit-scrollbar { display: none; }
 .tab-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  padding: 1rem 1.5rem;
-  background: none;
-  border: none;
-  border-bottom: 2px solid transparent;
-  cursor: pointer;
-  font-size: 1rem;
+  flex: none;
+  padding: 8px 13px;
+  border-radius: 7px;
   font-weight: 500;
-  color: hsl(var(--muted-foreground));
-  transition: all 0.2s ease;
-  white-space: nowrap;
-  flex-shrink: 0;
+  color: var(--quiet);
 }
-
-.tab-button:hover {
-  color: hsl(var(--foreground));
-}
-
-.tab-button.tab-active {
-  color: #2563eb;
-  border-bottom-color: #2563eb;
-}
-
-.tab-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.tab-name {
-  display: inline;
-}
+.tab-icon :deep(svg) { width: 17px; height: 17px; }
+.tab-button:hover, .clear-button:hover, .copy-btn:hover { background: hsl(var(--muted)); }
+.tab-button.tab-active { background: var(--tint); color: var(--blue); font-weight: 600; }
+.api-docs :is(button, summary) { cursor: pointer; }
+.api-docs :is(button, summary):focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.api-docs button:disabled { opacity: 0.6; cursor: wait; }
 
 .api-section {
   background: hsl(var(--card));
-  border: 1px solid hsl(var(--border));
+  border: var(--line);
   border-radius: 12px;
-  overflow: hidden;
+  padding: 16px 20px;
 }
-
-.api-header {
-  padding: 2rem;
-  border-bottom: 1px solid hsl(var(--border));
+.api-header { flex-wrap: wrap; gap: 12px; }
+.api-title { font-size: 17px; font-weight: 650; }
+.api-methods { flex-wrap: wrap; gap: 6px; }
+.method-badge, .cloud-tag code, .status-code, .error-code {
+  padding: 2px 6px;
+  border-radius: 4px;
+  font: 600 12px/1.5 ui-monospace, monospace;
 }
-
-.api-title {
-  font-size: 2rem;
-  font-weight: 600;
-  margin: 0 0 1rem 0;
-  color: hsl(var(--foreground));
+.post { background: var(--tint); color: var(--blue); }
+.get, .success { background: #ecfdf5; color: #047857; }
+.error, .error-code { background: #fef2f2; color: #b91c1c; }
+.endpoint-url, .param-name, .param-type, .form-textarea, .code-block pre {
+  font: 13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
 }
-
-.api-methods {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  flex-wrap: wrap;
-}
-
-.method-badge {
-  padding: 0.5rem 1rem;
-  border-radius: 6px;
-  font-weight: 600;
-  font-size: 0.875rem;
-  text-transform: uppercase;
-}
-
-.method-badge.post {
-  background: #059669;
-  color: white;
-  border: 1px solid #065f46;
-}
-
-.method-badge.get {
-  background: #2563eb;
-  color: white;
-  border: 1px solid #1e40af;
-}
-
-.endpoint-url {
-  font-family: 'Monaco', 'Menlo', monospace;
-  background: hsl(var(--background));
-  padding: 0.5rem 1rem;
-  border-radius: 6px;
-  border: 1px solid hsl(var(--border));
-}
-
-.api-content {
-  padding: 2rem;
-}
-
-.section-title {
-  font-size: 1.5rem;
-  font-weight: 600;
-  margin: 0 0 1.5rem 0;
-  color: hsl(var(--foreground));
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.params-section {
-  margin-bottom: 3rem;
-}
-
-.params-table {
-  background: hsl(var(--background));
-  border: 1px solid hsl(var(--border));
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-.param-header {
+.api-content, .api-section > .auth-hint, .api-section > details { margin-top: 12px; }
+.api-content > * + * { margin-top: 12px; }
+.auth-header-form .form-group {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr 2fr;
-  gap: 1rem;
-  padding: 1rem;
-  font-weight: 600;
-  border-bottom: 1px solid hsl(var(--border));
-}
-
-.param-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr 2fr;
-  gap: 1rem;
-  padding: 1rem;
-  border-bottom: 1px solid hsl(var(--border));
   align-items: center;
+  grid-template-columns: auto minmax(180px, 360px) 1fr;
+  gap: 10px;
+}
+.auth-prefix { color: var(--quiet); }
+.auth-input-wrapper { border: var(--line); padding-left: 10px; border-radius: 6px; }
+.auth-input-wrapper .auth-input { border: 0; padding-left: 0; }
+.auth-hint, .filter-hint, .field-status, .api-description, .param-type {
+  color: var(--quiet);
+  font-size: 12px;
 }
 
-.param-row:last-child {
-  border-bottom: none;
-}
-
-.param-name {
-  font-family: 'Monaco', 'Menlo', monospace;
-  font-weight: 600;
-  color: #1d4ed8;
-}
-
-.param-type {
-  font-family: 'Monaco', 'Menlo', monospace;
-  color: hsl(var(--muted-foreground));
-  font-size: 0.875rem;
-}
-
-.param-required.required {
-  color: #ef4444;
-  font-weight: 600;
-}
-
-.param-desc {
-  color: hsl(var(--muted-foreground));
-}
-
+/* Keep the request editor and its live output in the same reading order on small screens. */
 .debug-section {
-  margin-bottom: 3rem;
-}
-
-.debug-form {
-  background: hsl(var(--background));
-  padding: 2rem;
-  border: 1px solid hsl(var(--border));
-  border-radius: 8px;
-  margin-bottom: 2rem;
-}
-
-.form-group {
-  margin-bottom: 1.5rem;
-}
-
-.form-group label {
-  display: block;
-  margin-bottom: 0.5rem;
-  font-weight: 500;
-  color: hsl(var(--foreground));
-}
-
-.form-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2rem;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 10px 22px;
+  border-block: var(--line);
+  padding-block: 14px;
 }
-
+.section-title, .exchange h4, .info-card h3, .info-card h4, summary {
+  font-size: 14px;
+  font-weight: 600;
+}
+.debug-section > .section-title, .debug-form { grid-column: 1; }
+.exchange { grid-column: 2; grid-row: 1 / span 2; min-width: 0; }
+.debug-form, .form-row, .advanced-grid, .check-item-grid, .general-info {
+  display: grid;
+  gap: 10px 14px;
+  min-width: 0;
+  align-content: start;
+}
+.search-form, .check-form, .form-row, .advanced-grid, .check-item-grid, .general-info {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.form-row, .full-row, .form-actions, .check-item-url { grid-column: 1 / -1; }
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
 .form-input, .form-select, .form-textarea {
+  min-width: 0;
   width: 100%;
-  padding: 0.75rem;
-  border: 1px solid hsl(var(--border));
+  padding: 7px 10px;
+  border: var(--line);
   border-radius: 6px;
-  background: hsl(var(--background));
-  color: hsl(var(--foreground));
-  font-size: 1rem;
-  transition: border-color 0.2s ease;
+  background: hsl(var(--card));
+  font-weight: 400;
 }
-
-.form-input:focus, .form-select:focus, .form-textarea:focus {
-  outline: none;
-  border-color: #2563eb;
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1);
+.form-input, .form-select { height: 36px; }
+.form-textarea { min-height: 82px; resize: vertical; }
+.form-input:focus, .form-select:focus, .form-textarea:focus, .auth-input-wrapper:focus-within {
+  outline: 2px solid hsl(var(--primary) / 0.18);
+  border-color: hsl(var(--primary));
 }
-
-.form-textarea {
-  min-height: 100px;
-  resize: vertical;
-  font-family: 'Monaco', 'Menlo', monospace;
-}
-
-.form-checkbox {
-  transform: scale(1.2);
-}
-
-.form-actions {
-  display: flex;
-  gap: 1rem;
-  margin-top: 2rem;
-}
-
-.test-button, .clear-button {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.75rem 1.5rem;
-  border: none;
+.auth-input-wrapper .auth-input:focus { outline: none; }
+.flag-group { justify-content: center; }
+.flag-group label { cursor: pointer; min-height: 25px; }
+.form-checkbox { width: 15px; height: 15px; accent-color: var(--blue); }
+.form-actions { margin-top: 2px; }
+.form-actions button, .check-actions button, .remove-item-button, .copy-btn {
+  border: var(--line);
   border-radius: 6px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s ease;
+  padding: 7px 15px;
+  font-size: 13px;
+  font-weight: 500;
 }
-
-.test-button {
-  background: #2563eb;
-  color: white;
-  border: 1px solid #1d4ed8;
+.form-actions .test-button { background: var(--blue); border-color: var(--blue); color: white; }
+.test-button:hover { background: #1d4ed8; }
+.check-item-card, .general-info .info-card {
+  border: var(--line);
+  padding: 12px;
+  border-radius: 8px;
 }
+.check-item-card + .check-item-card, .check-actions { margin-top: 8px; }
+.check-item-head { justify-content: space-between; margin-bottom: 8px; }
+.check-actions { flex-wrap: wrap; }
+.check-actions button, .remove-item-button { padding: 4px 9px; color: var(--blue); }
+.remove-item-button { color: #b91c1c; }
 
-.test-button:hover:not(:disabled) {
-  background: #2563eb;
-  transform: translateY(-1px);
-  box-shadow: 0 4px 8px rgba(29, 78, 216, 0.3);
-}
-
-.test-button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.clear-button {
-  background: hsl(var(--secondary));
-  color: hsl(var(--secondary-foreground));
-}
-
-.clear-button:hover {
-  background: hsl(var(--secondary) / 0.8);
-}
-
-.button-icon {
-  font-size: 1.125rem;
-}
-
-.request-preview, .response-section {
-  margin-bottom: 2rem;
-}
-
-.request-preview h4, .response-section h4 {
-  margin: 0 0 1rem 0;
-  font-weight: 600;
-  color: hsl(var(--foreground));
-}
-
+.exchange h4 { margin-bottom: 10px; }
+.response-section { margin-top: 14px; }
+.response-section h4, .response-status { display: inline-flex; }
+.response-status { margin-left: 8px; padding: 1px 8px; border-radius: 5px; font-size: 12px; }
 .code-block {
   position: relative;
-  background: hsl(var(--background));
-  border: 1px solid hsl(var(--border));
+  min-width: 0;
+  background: #f7f9fc;
+  border: var(--line);
   border-radius: 8px;
-  overflow: hidden;
 }
-
 .code-block pre {
   margin: 0;
-  padding: 1.5rem;
-  overflow-x: auto;
+  padding: 12px;
+  max-height: 400px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #263b57;
 }
-
-.code-block code {
-  font-family: 'Monaco', 'Menlo', monospace;
-  font-size: 0.875rem;
-  line-height: 1.5;
-  color: hsl(var(--foreground));
-}
-
+.exchange pre { padding-right: 62px; }
 .copy-btn {
   position: absolute;
-  top: 1rem;
-  right: 1rem;
-  background: #2563eb;
-  border: 1px solid hsl(var(--border));
-  border-radius: 4px;
-  padding: 0.5rem;
-  cursor: pointer;
-  font-size: 0.875rem;
-  transition: all 0.2s ease;
-}
-
-.copy-btn:hover {
-  background: hsl(var(--accent) / 0.8);
-}
-
-.response-section {
-  border-top: 1px solid hsl(var(--border));
-  padding-top: 2rem;
-}
-
-.response-status {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 1rem;
-  border-radius: 6px;
-  margin-bottom: 1rem;
-  font-weight: 600;
-}
-
-.response-status.success {
-  background: #dcfdf7;
-  color: #065f46;
-  border: 1px solid #059669;
-}
-
-.response-status.error {
-  background: #fef2f2;
-  color: #991b1b;
-  border: 1px solid #dc2626;
-}
-
-.status-icon {
-  font-size: 1.25rem;
-}
-
-.status-code {
-  background: hsl(var(--background));
-  padding: 0.25rem 0.5rem;
-  border-radius: 4px;
-  font-family: 'Monaco', 'Menlo', monospace;
-  font-size: 0.875rem;
-  margin-left: auto;
-}
-
-.response-body {
-  max-height: 500px;
-  overflow-y: auto;
-}
-
-/* 通用说明页面样式 */
-.general-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2rem;
-}
-
-.info-card {
-  background: hsl(var(--background));
-  padding: 2rem;
-  border: 1px solid hsl(var(--border));
-  border-radius: 8px;
-}
-
-.info-card h3 {
-  margin: 0 0 1.5rem 0;
-  font-size: 1.5rem;
-  font-weight: 600;
-  color: hsl(var(--foreground));
-}
-
-.cloud-types {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-}
-
-.cloud-tag {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 1rem;
-  background: #f1f5f9;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  font-size: 0.875rem;
-  transition: all 0.2s ease;
-}
-
-.cloud-tag:hover {
-  background: #e2e8f0;
-  border-color: #cbd5e1;
-}
-
-.cloud-icon {
-  font-size: 1rem;
-}
-
-.cloud-tag code {
-  background: hsl(var(--background));
-  padding: 0.125rem 0.375rem;
-  border-radius: 4px;
-  font-family: 'Monaco', 'Menlo', monospace;
-  font-size: 0.75rem;
-}
-
-.feature-list {
-  margin: 0;
-  padding-left: 1.5rem;
-  color: #64748b;
-  line-height: 1.8;
-}
-
-.feature-list li {
-  margin-bottom: 0.75rem;
-  line-height: 1.6;
-}
-
-.error-codes {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.error-item {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding: 1rem;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 6px;
-  transition: all 0.2s ease;
-}
-
-.error-item:hover {
-  background: #f1f5f9;
-  border-color: #cbd5e1;
-}
-
-.error-code {
-  background: #dc2626;
-  color: white;
-  padding: 0.25rem 0.75rem;
-  border-radius: 4px;
-  font-weight: 600;
-  font-family: 'Monaco', 'Menlo', monospace;
-  min-width: 50px;
-  text-align: center;
-  border: 1px solid #991b1b;
-}
-
-.tips {
-  display: flex;
-  flex-direction: column;
-  gap: 1.5rem;
-}
-
-.tip-item {
-  display: flex;
-  gap: 1rem;
-  align-items: flex-start;
-}
-
-.tip-icon {
-  font-size: 1.5rem;
-  flex-shrink: 0;
-  margin-top: 0.125rem;
-}
-
-.tip-item strong {
-  color: #1d4ed8;
-  font-weight: 600;
-}
-
-.desc-section {
-  margin-bottom: 3rem;
-}
-
-.api-description {
-  font-size: 1.125rem;
-  line-height: 1.6;
-  color: hsl(var(--muted-foreground));
-  margin: 0;
-}
-
-.response-fields {
-  margin-bottom: 3rem;
-}
-
-.field-notes {
-  margin-top: 2rem;
-  padding: 1.5rem;
-  background: hsl(var(--background));
-  border: 1px solid hsl(var(--border));
-  border-radius: 8px;
-}
-
-.field-notes h4 {
-  margin: 0 0 1rem 0;
-  font-size: 1.125rem;
-  font-weight: 600;
-  color: hsl(var(--foreground));
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.notes-list {
-  margin: 0;
-  padding-left: 1.5rem;
-  color: hsl(var(--muted-foreground));
-  line-height: 1.7;
-}
-
-.notes-list li {
-  margin-bottom: 0.75rem;
-  line-height: 1.6;
-}
-
-.notes-list strong {
-  color: #1d4ed8;
-  font-weight: 600;
-}
-
-/* 响应字段表格样式 */
-.response-header {
-  grid-template-columns: 1.5fr 1fr 2fr !important;
-}
-
-.response-row {
-  grid-template-columns: 1.5fr 1fr 2fr !important;
-}
-
-/* 条件字段样式 */
-.conditional-field {
-  position: relative;
-  transition: all 0.3s ease;
-}
-
-.conditional-field label {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-}
-
-.field-status {
-  font-size: 0.75rem;
-  color: #2563eb;
-  background: rgba(37, 99, 235, 0.1);
-  padding: 0.125rem 0.5rem;
-  border-radius: 12px;
-  border: 1px solid #93c5fd;
-  font-weight: 500;
-}
-
-.hint-icon {
-  font-size: 0.875rem;
-  opacity: 0.8;
-}
-
-.hint-text {
-  font-size: 0.75rem;
-  color: #64748b;
-  font-style: italic;
-}
-
-.conditional-field .form-input {
-  border-left: 3px solid #2563eb;
-  transition: all 0.2s ease;
-}
-
-.conditional-field .form-input:focus {
-  border-left-color: #1d4ed8;
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1);
-}
-
-/* 进入和退出动画 */
-.conditional-field {
-  animation: slideIn 0.3s ease-out;
-}
-
-@keyframes slideIn {
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* 认证Header样式 */
-.auth-header-section {
-  margin-bottom: 3rem;
-  padding: 1.5rem;
-  background: linear-gradient(135deg, rgba(37, 99, 235, 0.05) 0%, rgba(29, 78, 216, 0.02) 100%);
-  border: 1px solid rgba(37, 99, 235, 0.2);
-  border-radius: 8px;
-}
-
-.auth-header-form {
-  background: hsl(var(--background));
-  padding: 1.5rem;
-  border: 1px solid hsl(var(--border));
-  border-radius: 8px;
-}
-
-.auth-input-wrapper {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  border: 1px solid hsl(var(--border));
-  border-radius: 6px;
-  padding: 0.25rem 0.5rem;
-  background: hsl(var(--background));
-  transition: border-color 0.2s ease;
-}
-
-.auth-input-wrapper:focus-within {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.1);
-}
-
-.auth-prefix {
-  font-family: 'Monaco', 'Menlo', monospace;
-  font-weight: 600;
-  color: #2563eb;
-  font-size: 0.875rem;
-  white-space: nowrap;
-}
-
-.auth-input {
-  border: none !important;
-  box-shadow: none !important;
-  padding: 0.5rem 0.5rem !important;
-  flex: 1;
-}
-
-.auth-input:focus {
-  outline: none;
-  box-shadow: none !important;
-}
-
-.auth-hint {
-  margin: 0.75rem 0 0 0;
-  font-size: 0.875rem;
-  color: hsl(var(--muted-foreground));
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-/* filter hint 样式 */
-.filter-hint {
-  margin-top: 0.5rem;
-  font-size: 0.875rem;
-  color: hsl(var(--muted-foreground));
-  line-height: 1.5;
-}
-
-.filter-hint strong {
-  color: #2563eb;
-  font-weight: 600;
-}
-
-.check-items {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.check-item-card {
-  padding: 1rem;
-  border: 1px solid hsl(var(--border));
-  border-radius: 8px;
+  top: 6px;
+  right: 7px;
+  padding: 3px 8px;
   background: hsl(var(--card));
+  font-size: 12px;
 }
-
-.check-item-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 1rem;
-}
-
-.check-item-title {
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: hsl(var(--foreground));
-}
-
-.check-item-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 180px) minmax(0, 1fr) minmax(0, 180px);
-  gap: 1rem;
-}
-
-.check-item-url {
-  min-width: 0;
-}
-
-.check-item-card .form-group {
-  margin-bottom: 0;
-}
-
-.check-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-top: 1rem;
-  flex-wrap: wrap;
-}
-
-.add-item-button,
-.remove-item-button {
-  border: 1px solid hsl(var(--border));
+.copy-message {
+  position: fixed;
+  z-index: 60;
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
   border-radius: 6px;
-  background: hsl(var(--background));
-  color: hsl(var(--foreground));
-  cursor: pointer;
-  font-size: 0.875rem;
-  font-weight: 500;
-  transition: all 0.2s ease;
+  background: hsl(var(--foreground));
+  color: hsl(var(--background));
 }
 
-.add-item-button {
-  padding: 0.65rem 1rem;
+summary { padding-block: 5px; }
+summary::marker { color: var(--quiet); }
+.advanced summary { font-size: 13px; color: var(--blue); }
+details[open] > * + *, .info-card > * + * { margin-top: 8px; }
+.params-table { border: var(--line); border-radius: 7px; overflow: hidden; }
+.param-header, .param-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) 52px minmax(0, 3fr);
+  gap: 10px;
+  font-size: 13px;
+  padding: 8px 12px;
 }
+.response-header, .response-row { grid-template-columns: 2fr 1fr 3fr; }
+.param-header { background: hsl(var(--muted)); font-weight: 600; }
+.param-row { border-top: var(--line); }
+.param-row:hover { background: hsl(var(--background)); }
+.param-name, .required { color: var(--blue); }
+.general-info, .info-card { font-size: 13px; }
+.general-info { align-items: start; }
+.cloud-types { flex-wrap: wrap; gap: 6px; }
+.cloud-tag { gap: 4px; padding: 3px 6px; background: hsl(var(--muted)); border-radius: 5px; }
+.cloud-tag code { color: var(--quiet); }
+.error-item, .tip-item, .feature-list li { padding-block: 4px; }
+.error-code { flex: none; }
+.info-card ol { list-style: decimal; padding-left: 20px; }
 
-.remove-item-button {
-  padding: 0.45rem 0.75rem;
+@media (max-width: 900px) {
+  .debug-section, .general-info { grid-template-columns: minmax(0, 1fr); }
+  .exchange { grid-column: 1; grid-row: auto; }
+  .auth-header-form .form-group { grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; }
+  .auth-header-form .auth-hint { grid-column: 2; }
 }
-
-.add-item-button:hover,
-.remove-item-button:hover {
-  border-color: #93c5fd;
-  color: #1d4ed8;
-  background: rgba(37, 99, 235, 0.04);
-}
-
-/* 响应式设计 */
-@media (max-width: 768px) {
-  .api-docs {
-    padding: 0 1rem 1rem;
-  }
-  
-  /* 移动端tab优化：只显示图标 */
-  .tab-button {
-    padding: 0.75rem 1rem;
-    min-width: 56px;
-  }
-  
-  .tab-name {
-    display: none;
-  }
-  
-  .tab-icon {
-    margin: 0;
-  }
-  
-  .api-tabs {
-    gap: 0.25rem;
-    justify-content: flex-start;
-  }
-  
-  .param-header, .param-row {
-    grid-template-columns: 1fr;
-    gap: 0.5rem;
-  }
-  
-  .param-header span, .param-row span {
-    padding: 0.25rem 0;
-  }
-  
-  .response-header, .response-row {
-    grid-template-columns: 1fr !important;
-  }
-  
-  .form-row {
-    grid-template-columns: 1fr;
-    gap: 1rem;
-  }
-  
-  .form-actions {
-    flex-direction: column;
-  }
-  
-  .cloud-types {
-    gap: 0.5rem;
-  }
-  
-  .cloud-tag {
-    font-size: 0.8rem;
-    padding: 0.375rem 0.75rem;
-  }
-  
-  .hint-text {
-    font-size: 0.7rem;
-  }
-  
-  .field-status {
-    font-size: 0.7rem;
-    padding: 0.0625rem 0.375rem;
-  }
-
-  .check-item-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .check-item-head {
-    align-items: flex-start;
-  }
-
-  .check-actions {
-    align-items: flex-start;
-  }
-  
-  .api-header {
-    padding: 1.5rem;
-  }
-  
-  .api-content {
-    padding: 1.5rem;
-  }
+@media (max-width: 620px) {
+  .api-section { padding: 12px; }
+  .api-tabs { gap: 2px; }
+  .tab-button { padding: 9px 10px; font-size: 13px; }
+  .tab-icon { display: none; }
+  .form-row, .advanced-grid, .check-item-grid, .check-form { grid-template-columns: minmax(0, 1fr); }
+  .search-form { grid-template-columns: minmax(0, 1fr) 90px; }
+  .flag-group { flex-direction: row; justify-content: flex-start; flex-wrap: wrap; gap: 12px; }
+  .form-actions button { min-height: 40px; flex: 1; }
+  .param-header { display: none; }
+  .param-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 10px; }
+  .param-header + .param-row { border-top: none; }
+  .param-type { max-width: 28vw; }
+  .param-desc { grid-column: 1 / -1; }
+  .param-required::before { content: '必填 · '; }
+  .code-block pre { font-size: 12px; max-height: 320px; }
+  .exchange pre { padding: 38px 10px 10px; }
 }
 </style>

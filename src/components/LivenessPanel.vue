@@ -112,7 +112,6 @@ defineExpose({ fetchLiveness });
   <div class="liveness-panel">
     <div class="liveness-header">
       <h3 class="liveness-title">
-        <span>🩺</span>
         存活观测
         <span v-if="liveness" class="liveness-scale">
           {{ liveness.plugin_total }} 插件 / {{ liveness.channel_total }} 频道
@@ -138,8 +137,8 @@ defineExpose({ fetchLiveness });
           </span>
         </div>
         <div v-for="g in pluginGroups" :key="g.key" class="liveness-group">
-          <button class="liveness-group-toggle" @click="expanded[g.key] = !expanded[g.key]">
-            <span class="toggle-icon" :class="{ expanded: expanded[g.key] }">▶</span>
+          <button class="liveness-group-toggle" :aria-expanded="!!expanded[g.key]" @click="expanded[g.key] = !expanded[g.key]">
+            <span class="toggle-icon" :class="{ expanded: expanded[g.key] }" aria-hidden="true"></span>
             {{ g.title }}
             <span class="liveness-group-count" :class="g.tone">{{ groupLabel(g) }}</span>
           </button>
@@ -163,8 +162,8 @@ defineExpose({ fetchLiveness });
           </span>
         </div>
         <div v-for="g in channelGroups" :key="g.key" class="liveness-group">
-          <button class="liveness-group-toggle" @click="expanded[g.key] = !expanded[g.key]">
-            <span class="toggle-icon" :class="{ expanded: expanded[g.key] }">▶</span>
+          <button class="liveness-group-toggle" :aria-expanded="!!expanded[g.key]" @click="expanded[g.key] = !expanded[g.key]">
+            <span class="toggle-icon" :class="{ expanded: expanded[g.key] }" aria-hidden="true"></span>
             {{ g.title }}
             <span class="liveness-group-count" :class="g.tone">{{ groupLabel(g) }}</span>
           </button>
@@ -178,7 +177,7 @@ defineExpose({ fetchLiveness });
         <p v-if="channelGroups.length === 0" class="liveness-msg ok">所有频道均正常</p>
       </div>
 
-      <p v-for="msg in liveness.truncated ?? []" :key="msg" class="liveness-msg warn">⚠️ {{ msg }}</p>
+      <p v-for="msg in liveness.truncated ?? []" :key="msg" class="liveness-msg warn">{{ msg }}</p>
       <p class="liveness-note">{{ liveness.note }}</p>
     </template>
   </div>
@@ -190,7 +189,7 @@ defineExpose({ fetchLiveness });
   border-radius: 10px;
   padding: 1rem 1.25rem;
   background: #fff;
-  margin-bottom: 1.5rem;
+  margin-bottom: 0;
 }
 
 .liveness-header {
@@ -232,7 +231,7 @@ defineExpose({ fetchLiveness });
 }
 
 .liveness-block {
-  margin-bottom: 1.25rem;
+  margin-bottom: 0.75rem;
 }
 
 .liveness-block-title {
@@ -294,7 +293,8 @@ defineExpose({ fetchLiveness });
 }
 
 .toggle-icon {
-  font-size: 0.7rem;
+  border-block: 4px solid transparent;
+  border-left: 5px solid currentColor;
   transition: transform 0.15s;
 }
 
