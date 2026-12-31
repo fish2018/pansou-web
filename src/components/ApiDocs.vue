@@ -1469,6 +1469,9 @@ const copyToClipboard = async (text: string) => {
   gap: 4px;
   padding-bottom: 10px;
 }
+@media (min-width: 769px) {
+  .api-tabs { padding-top: 10px; }
+}
 .api-tabs::-webkit-scrollbar { display: none; }
 .tab-button {
   flex: none;
