@@ -121,7 +121,6 @@ const navigateToService = (service: Service) => {
   <div class="account-center">
     <!-- 服务卡片列表 -->
     <div class="services-section">
-      <h2 class="section-title">服务列表</h2>
       
       <div class="service-grid">
         <!-- QQ频道卡片 -->
@@ -201,23 +200,10 @@ const navigateToService = (service: Service) => {
 </template>
 
 <style scoped>
-.account-center {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 1rem;
-}
-
-.section-title {
-  font-size: 1.25rem;
-  font-weight: 600;
-  color: hsl(var(--foreground));
-  margin: 0 0 1.25rem 0;
-}
-
 .service-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 1.25rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+  gap: 12px;
 }
 
 /* 空状态 */
@@ -249,26 +235,4 @@ const navigateToService = (service: Service) => {
   margin: 0;
 }
 
-/* 响应式 */
-@media (max-width: 768px) {
-  .service-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* 页面动画 */
-.account-center {
-  animation: fadeIn 0.3s ease-out;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
 </style>

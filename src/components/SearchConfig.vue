@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
+import { ref, nextTick, onMounted, onUnmounted, computed, watch } from 'vue';
 import { type HealthStatus } from '@/api';
 import type { DetectionSettings } from '@/types';
 import { getDefaultDetectionSettings, loadDetectionSettings, persistDetectionSettings } from '@/utils/linkDetection';
@@ -287,6 +287,40 @@ const isCustomChannel = (channel: string) => {
   return customChannels.value.includes(channel);
 };
 
+const tabs = computed(() => [
+  { id: 'channels', label: 'TG 频道', count: selectedChannels.value.length, icon: 'M21 3 3 10l7 3 3 8 8-18ZM10 13 21 3' },
+  { id: 'plugins', label: '搜索插件', count: selectedPlugins.value.length, icon: 'M8 3v5m8-5v5M5 8h14v3a7 7 0 0 1-14 0ZM12 18v3' },
+  { id: 'diskTypes', label: '网盘类型', count: selectedDiskTypes.value.length, icon: 'M7 19a5 5 0 0 1-1-10 7 7 0 0 1 13 2 4 4 0 0 1-1 8Z' },
+  { id: 'detection', label: '链接检测', icon: 'M12 3 4 6v5q0 7 8 10 8-3 8-10V6ZM9 12l2 2 4-4' },
+  { id: 'accounts', label: '账号', icon: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2' },
+] as const);
+
+const selection = computed(() => {
+  switch (activeTab.value) {
+    case 'channels':
+      return {
+        items: allChannels.value.map(id => ({ id, name: id })), selected: selectedChannels.value,
+        toggle: toggleChannel, toggleAll: toggleAllChannels,
+      };
+    case 'plugins':
+      return {
+        items: availablePlugins.value.map(id => ({ id, name: id })), selected: selectedPlugins.value,
+        toggle: togglePlugin, toggleAll: toggleAllPlugins,
+      };
+    case 'diskTypes':
+      return { items: diskTypes, selected: selectedDiskTypes.value, toggle: toggleDiskType, toggleAll: toggleAllDiskTypes };
+    default:
+      return null;
+  }
+});
+
+const channelInput = ref<HTMLInputElement>();
+async function toggleChannelInput() {
+  showChannelInput.value = !showChannelInput.value;
+  await nextTick();
+  channelInput.value?.focus();
+}
+
 // 导出配置
 const getExportData = () => {
   // 获取插件列表
@@ -390,7 +424,6 @@ onMounted(() => {
 
     <!-- 错误状态 -->
     <div v-else-if="error" class="error-state">
-      <div class="error-icon">❌</div>
       <h3>加载失败</h3>
       <p>{{ error }}</p>
       <button @click="initHealth" class="retry-btn">重试</button>
@@ -398,240 +431,79 @@ onMounted(() => {
 
     <!-- 配置内容 -->
     <div v-else class="config-content">
-      <!-- Tab导航 -->
-      <div class="tabs-nav">
-        <button 
-          class="tab-button" 
-          :class="{ 'active': activeTab === 'channels' }"
-          @click="activeTab = 'channels'"
-        >
-          <span class="tab-label">TG频道</span>
-          <span class="tab-count">{{ selectedChannels.length }}</span>
-        </button>
-        <button 
-          class="tab-button" 
-          :class="{ 'active': activeTab === 'plugins' }"
-          @click="activeTab = 'plugins'"
-        >
-          <span class="tab-label">搜索插件</span>
-          <span class="tab-count">{{ selectedPlugins.length }}</span>
-        </button>
-        <button 
-          class="tab-button" 
-          :class="{ 'active': activeTab === 'diskTypes' }"
-          @click="activeTab = 'diskTypes'"
-        >
-          <span class="tab-label">网盘类型</span>
-          <span class="tab-count">{{ selectedDiskTypes.length }}</span>
-        </button>
-        <button 
-          class="tab-button" 
-          :class="{ 'active': activeTab === 'detection' }"
-          @click="activeTab = 'detection'"
-        >
-          <span class="tab-label">检测</span>
-          <span
-            class="tab-status"
-            :class="detectionSettings.enabled ? 'enabled' : 'disabled'"
+      <div class="tabs-nav" role="group" aria-label="配置分类">
+        <template v-for="tab in tabs" :key="tab.id">
+          <button
+            v-if="tab.id !== 'accounts' || accountPlugins.length"
+            class="tab-button"
+            :aria-pressed="activeTab === tab.id"
+            @click="activeTab = tab.id"
           >
-            {{ detectionSettings.enabled ? '已开启' : '已关闭' }}
+            <svg class="action-icon" aria-hidden="true" viewBox="0 0 24 24"><path :d="tab.icon" /></svg>
+            {{ tab.label }}
+            <span v-if="'count' in tab" class="tab-count">{{ tab.count }}</span>
+            <span v-if="tab.id === 'detection'" class="status-dot" :class="{ enabled: detectionSettings.enabled }">
+              <span class="sr-only">{{ detectionSettings.enabled ? '已开启' : '已关闭' }}</span>
+            </span>
+          </button>
+        </template>
+      </div>
+
+      <div v-if="activeTab === 'accounts' && accountPlugins.length" class="account-pane">
+        <component
+          v-if="activeService"
+          :is="managers[activeService]"
+          class="service-manager"
+          @back-to-center="activeService = null"
+          @session-change="emit('session-change')"
+        />
+        <AccountCenter v-else :management-plugins="accountPlugins" @navigate="activeService = $event" />
+      </div>
+      <template v-else-if="selection">
+        <div class="pane-header">
+          <span class="selected-count" aria-live="polite">
+            已选 <strong>{{ selection.selected.length }}</strong> / {{ selection.items.length }}
           </span>
-        </button>
-        <button
-          v-if="accountPlugins.length"
-          class="tab-button"
-          :class="{ active: activeTab === 'accounts' }"
-          @click="activeTab = 'accounts'"
-        >
-          <span class="tab-label">账号</span>
-        </button>
-      </div>
-
-      <!-- Tab内容 -->
-      <div class="tab-content">
-        <div v-if="activeTab === 'accounts' && accountPlugins.length" class="tab-pane account-pane">
-          <component
-            v-if="activeService"
-            :is="managers[activeService]"
-            @back-to-center="activeService = null"
-            @session-change="emit('session-change')"
-          />
-          <AccountCenter v-else :management-plugins="accountPlugins" @navigate="activeService = $event" />
+          <button class="action-btn" :disabled="!selection.items.length" @click="selection.toggleAll()">
+            {{ selection.items.length && selection.selected.length === selection.items.length ? '取消全选' : '全选' }}
+          </button>
+          <button v-if="activeTab === 'channels'" class="action-btn add-btn" :aria-expanded="showChannelInput" @click="toggleChannelInput">
+            <svg class="action-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></svg>
+            添加频道
+          </button>
         </div>
-        <!-- TG频道配置 -->
-        <div v-show="activeTab === 'channels'" class="tab-pane">
-          <div class="pane-header">
-            <div class="pane-title">
-              <h3>TG 频道配置</h3>
-              <span class="selected-count">已选 {{ selectedChannels.length }} / {{ allChannels.length }}</span>
-            </div>
-            <div class="pane-actions">
-              <button @click="toggleAllChannels" class="action-btn">
-                {{ selectedChannels.length === allChannels.length ? '取消全选' : '全选' }}
-              </button>
-              <button @click="showChannelInput = !showChannelInput" class="action-btn primary">
-                添加频道
-              </button>
-            </div>
-          </div>
-
-          <div class="pane-content">
-          <!-- 添加频道输入框 -->
-          <div v-if="showChannelInput" class="add-input-group">
-            <input
-              v-model="newChannelInput"
-              type="text"
-              placeholder="输入TG频道名称 (例如: tgsearchers3)"
-              @keydown.enter="addChannel"
-              class="channel-input"
-            />
-            <button @click="addChannel" class="confirm-btn">添加</button>
-            <button @click="showChannelInput = false; newChannelInput = ''" class="cancel-btn">取消</button>
-          </div>
-
-          <!-- 频道列表 -->
-          <div class="items-grid">
-            <div
-              v-for="channel in allChannels"
-              :key="channel"
-              class="item-card channel-card"
-              :class="{ 
-                'selected': selectedChannels.includes(channel),
-                'custom': isCustomChannel(channel)
-              }"
-              @click="toggleChannel(channel)"
-            >
-              <div class="item-content">
-                <div class="item-name">{{ channel }}</div>
-                <div v-if="isCustomChannel(channel)" class="custom-badge">自定义</div>
-              </div>
-              <div class="item-actions">
-                <div class="checkbox" :class="{ 'checked': selectedChannels.includes(channel) }">
-                  <svg v-if="selectedChannels.includes(channel)" class="check-icon" viewBox="0 0 20 20" fill="currentColor">
-                    <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
-                  </svg>
-                </div>
-                <button
-                  v-if="isCustomChannel(channel)"
-                  @click.stop="removeChannel(channel)"
-                  class="delete-btn"
-                  title="删除频道"
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-        <!-- 插件配置 -->
-        <div v-show="activeTab === 'plugins'" class="tab-pane">
-          <div class="pane-header">
-            <div class="pane-title">
-              <h3>搜索插件配置</h3>
-              <span class="selected-count">已选 {{ selectedPlugins.length }} / {{ availablePlugins.length }}</span>
-            </div>
-            <div class="pane-actions">
-              <button @click="toggleAllPlugins" class="action-btn">
-                {{ selectedPlugins.length === availablePlugins.length ? '取消全选' : '全选' }}
-              </button>
-            </div>
-          </div>
-
-          <div class="pane-content">
-            <div class="items-grid">
-              <div
-                v-for="plugin in availablePlugins"
-                :key="plugin"
-                class="item-card plugin-card"
-                :class="{ 'selected': selectedPlugins.includes(plugin) }"
-                @click="togglePlugin(plugin)"
-              >
-                <div class="item-content">
-                  <div class="item-name">{{ plugin }}</div>
-                </div>
-                <div class="item-actions">
-                  <div class="checkbox" :class="{ 'checked': selectedPlugins.includes(plugin) }">
-                    <svg v-if="selectedPlugins.includes(plugin)" class="check-icon" viewBox="0 0 20 20" fill="currentColor">
-                      <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
-                    </svg>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 网盘类型配置 -->
-        <div v-show="activeTab === 'diskTypes'" class="tab-pane">
-          <div class="pane-header">
-            <div class="pane-title">
-              <h3>网盘类型配置</h3>
-              <span class="selected-count">已选 {{ selectedDiskTypes.length }} / {{ diskTypes.length }}</span>
-            </div>
-            <div class="pane-actions">
-              <button @click="toggleAllDiskTypes" class="action-btn">
-                {{ selectedDiskTypes.length === diskTypes.length ? '取消全选' : '全选' }}
-              </button>
-            </div>
-          </div>
-
-          <div class="pane-content">
-            <div class="items-grid">
-              <div
-                v-for="diskType in diskTypes"
-                :key="diskType.id"
-                class="item-card disk-card"
-                :class="{ 'selected': selectedDiskTypes.includes(diskType.id) }"
-                @click="toggleDiskType(diskType.id)"
-              >
-                <div class="item-content">
-                  <div class="item-name">{{ diskType.name }}</div>
-                </div>
-                <div class="item-actions">
-                  <div class="checkbox" :class="{ 'checked': selectedDiskTypes.includes(diskType.id) }">
-                    <svg v-if="selectedDiskTypes.includes(diskType.id)" class="check-icon" viewBox="0 0 20 20" fill="currentColor">
-                      <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
-                    </svg>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div v-show="activeTab === 'detection'" class="tab-pane">
-          <div class="pane-header">
-            <div class="pane-title">
-              <h3>链接检测</h3>
-            </div>
-          </div>
-
-          <div class="pane-content">
-            <label class="detection-card" for="detection-toggle">
-              <div class="detection-copy">
-                <div class="detection-title">自动检测可见的网盘和磁力链接</div>
-                <p class="detection-description">
-                  仅检测当前网盘标签页中屏幕可见的结果，减少性能消耗与风控风险。
-                </p>
-              </div>
-
-              <div class="toggle-shell">
-                <input
-                  id="detection-toggle"
-                  v-model="detectionSettings.enabled"
-                  class="toggle-input"
-                  type="checkbox"
-                />
-                <span class="toggle-track" :class="{ active: detectionSettings.enabled }">
-                  <span class="toggle-thumb"></span>
-                </span>
-              </div>
+        <form v-if="activeTab === 'channels' && showChannelInput" class="add-input-group" @submit.prevent="addChannel" @keydown.esc="showChannelInput = false">
+          <input ref="channelInput" v-model="newChannelInput" aria-label="TG 频道名称" placeholder="频道名称，如 tgsearchers3" />
+          <button type="submit" class="action-btn add-btn">添加</button>
+          <button type="button" class="action-btn" @click="showChannelInput = false; newChannelInput = ''">取消</button>
+        </form>
+        <div v-if="selection.items.length" :key="activeTab" class="items-grid" :class="activeTab">
+          <div v-for="item in selection.items" :key="item.id" class="item-card">
+            <label>
+              <input type="checkbox" :checked="selection.selected.includes(item.id)" @change="selection.toggle(item.id)" />
+              <span class="item-name">{{ item.name }}</span>
+              <span v-if="activeTab === 'channels' && isCustomChannel(item.id)" class="custom-badge">自定义</span>
             </label>
+            <button
+              v-if="activeTab === 'channels' && isCustomChannel(item.id)"
+              class="delete-btn"
+              :aria-label="'删除频道 ' + item.name"
+              title="删除频道"
+              @click="removeChannel(item.id)"
+            >
+              <svg class="action-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
+            </button>
           </div>
         </div>
-      </div>
+        <p v-else class="empty-state">{{ activeTab === 'channels' ? '暂无频道，可添加自定义频道' : '暂无可用插件' }}</p>
+      </template>
+      <label v-else class="detection-card">
+        <span>
+          <strong>自动检测链接</strong>
+          <span class="detection-description">仅检测当前网盘分类下屏幕可见的网盘和磁力链接。</span>
+        </span>
+        <input v-model="detectionSettings.enabled" type="checkbox" role="switch" aria-label="自动检测链接" />
+      </label>
 
       <!-- 底部操作栏 -->
       <div v-if="activeTab !== 'accounts'" class="action-bar">
@@ -661,10 +533,10 @@ onMounted(() => {
     <Teleport to="body">
       <Transition name="modal-fade">
         <div v-if="showExportModal" class="modal-overlay" @click="closeExportModal">
-          <div class="modal-content" @click.stop>
+          <div class="modal-content" role="dialog" aria-modal="true" aria-label="导出配置" @click.stop>
             <div class="modal-header">
               <h2 class="modal-title">导出配置</h2>
-              <button @click="closeExportModal" class="modal-close">
+              <button @click="closeExportModal" class="modal-close" aria-label="关闭">
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
                 </svg>
@@ -673,14 +545,13 @@ onMounted(() => {
             
             <div class="modal-body">
               <div class="export-info">
-                <p>以下是您当前的配置信息，可以分别复制使用。</p>
                 <a 
                   href="https://github.com/fish2018/pansou/issues/4" 
                   target="_blank" 
                   rel="noopener noreferrer"
                   class="github-link"
                 >
-                  📌 查看更多TG频道、QQ频道和搜索插件配置 →
+                  查看更多 TG 频道、QQ 频道和搜索插件配置 ↗
                 </a>
               </div>
               
@@ -688,7 +559,6 @@ onMounted(() => {
               <div class="export-section">
                 <div class="section-header">
                   <h3 class="section-title">
-                    <span class="section-icon">🔌</span>
                     搜索插件配置
                   </h3>
                   <button @click="copyPluginsConfig" class="copy-section-btn">
@@ -710,7 +580,6 @@ onMounted(() => {
               <div class="export-section">
                 <div class="section-header">
                   <h3 class="section-title">
-                    <span class="section-icon">📡</span>
                     TG频道配置
                   </h3>
                   <button @click="copyChannelsConfig" class="copy-section-btn">
@@ -742,999 +611,199 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.config-container {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 0 2rem 2rem;
-}
-
-/* 加载和错误状态 */
-.loading-state,
-.error-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 4rem 2rem;
-  text-align: center;
-}
-
-.loading-spinner {
-  width: 3rem;
-  height: 3rem;
-  border: 4px solid hsl(var(--border));
-  border-top: 4px solid hsl(var(--primary));
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-  margin-bottom: 1rem;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.error-icon {
-  font-size: 4rem;
-  margin-bottom: 1rem;
-}
-
-.retry-btn {
-  margin-top: 1rem;
-  padding: 0.75rem 1.5rem;
-  background: hsl(var(--destructive));
-  color: hsl(var(--destructive-foreground));
-  border: none;
-  border-radius: 0.5rem;
-  cursor: pointer;
-  font-weight: 500;
-}
-
-/* 配置内容 */
-.config-content {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
-/* Tab导航 */
-.account-pane { padding-block: 1rem; }
-
-.tabs-nav {
-  display: flex;
-  overflow-x: auto;
-  background: hsl(var(--muted) / 0.3);
-  border: 1px solid hsl(var(--border));
-  border-radius: 0.75rem 0.75rem 0 0;
-  padding: 0.5rem;
-  gap: 0.5rem;
-}
-
-.tab-button {
-  white-space: nowrap;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  padding: 0.75rem 1rem;
-  background: transparent;
-  border: none;
-  border-radius: 0.5rem;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  color: hsl(var(--muted-foreground));
-  font-weight: 500;
-  font-size: 0.9rem;
-}
-
-.tab-button:hover {
-  background: hsl(var(--background));
+.config-container, .modal-content {
+  --line: 1px solid hsl(var(--border));
+  --quiet: hsl(var(--muted-foreground));
+  --blue: #2563eb;
+  --tint: hsl(var(--primary) / .08);
+  --inset: 18px;
+  font-size: 14px;
   color: hsl(var(--foreground));
 }
-
-.tab-button.active {
-  background: hsl(var(--background));
-  color: hsl(var(--primary));
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-}
-
-.tab-label {
-  white-space: nowrap;
-}
-
-.tab-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 1.5rem;
-  height: 1.5rem;
-  padding: 0 0.4rem;
-  background: hsl(var(--primary) / 0.15);
-  color: hsl(var(--primary));
-  border-radius: 9999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-
-.tab-button.active .tab-count {
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
-}
-
-.tab-status {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 3.75rem;
-  height: 1.5rem;
-  padding: 0 0.55rem;
-  border-radius: 9999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  border: 1px solid transparent;
-}
-
-.tab-status.enabled {
-  background: rgb(34 197 94 / 0.12);
-  color: rgb(21 128 61);
-  border-color: rgb(34 197 94 / 0.18);
-}
-
-.tab-status.disabled {
-  background: hsl(var(--muted));
-  color: hsl(var(--muted-foreground));
-  border-color: hsl(var(--border));
-}
-
-.tab-button.active .tab-status.enabled {
-  background: rgb(34 197 94 / 0.16);
-  color: rgb(21 128 61);
-}
-
-.tab-button.active .tab-status.disabled {
-  background: hsl(var(--foreground) / 0.08);
-  color: hsl(var(--foreground));
-  border-color: hsl(var(--border));
-}
-
-/* Tab内容 */
-.tab-content {
+.config-container { max-width: 1180px; margin-inline: auto; padding-top: 10px; }
+.config-content, .modal-content {
+  border: var(--line);
+  border-radius: 12px;
   background: hsl(var(--card));
-  border: 1px solid hsl(var(--border));
-  border-top: none;
-  border-radius: 0 0 0.75rem 0.75rem;
-  min-height: 400px;
 }
-
-.tab-pane {
-  animation: fadeIn 0.3s ease;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* Pane头部 */
-.pane-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1rem 1.25rem;
-  border-bottom: 1px solid hsl(var(--border));
-  background: hsl(var(--muted) / 0.1);
-  flex-wrap: nowrap;
-  gap: 1rem;
-}
-
-.pane-title {
+.loading-state, .error-state, .empty-state { padding: 32px 12px; text-align: center; color: var(--quiet); }
+.error-state h3 { color: hsl(var(--foreground)); font-weight: 600; }
+.retry-btn { color: var(--blue); margin-top: 10px; }
+.tabs-nav, .pane-header, .add-input-group, .action-bar, .detection-card,
+.modal-header, .section-header, .item-card, .item-card label {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 8px;
+}
+.config-content button, .modal-content button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  white-space: nowrap;
+  font-weight: 500;
+  border-radius: 7px;
+  padding: 6px 12px;
+  transition: background-color .15s, color .15s;
+}
+.config-container :is(input, button):focus-visible, .modal-content button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+.action-icon {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tabs-nav {
+  gap: 4px;
+  border-bottom: var(--line);
+  padding: 10px 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.tabs-nav::-webkit-scrollbar { display: none; }
+.tabs-nav .tab-button { flex: none; min-height: 38px; color: var(--quiet); }
+.tab-button:hover, .action-btn:hover, .reset-btn:hover, .export-btn:hover,
+.modal-content button:hover { background: hsl(var(--muted)); }
+.tab-button[aria-pressed=true], .add-btn { color: var(--blue); background: var(--tint); }
+.tabs-nav .tab-button[aria-pressed=true] { font-weight: 600; }
+.tab-count {
+  min-width: 22px;
+  padding-inline: 6px;
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 20px;
+  background: hsl(var(--muted));
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+}
+[aria-pressed=true] .tab-count, .add-btn:hover { background: hsl(var(--primary) / .14); }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; }
+.status-dot.enabled { background: #059669; }
+.pane-header, .add-input-group { padding: 14px var(--inset) 12px; flex-wrap: wrap; }
+.selected-count { margin-right: auto; color: var(--quiet); font-variant-numeric: tabular-nums; }
+.selected-count strong { color: hsl(var(--foreground)); }
+.action-btn:not(.add-btn), .export-btn, .reset-btn, .copy-section-btn { border: var(--line); }
+.action-btn:disabled { opacity: .5; }
+.add-input-group { padding-top: 0; }
+.add-input-group input {
   flex: 1;
   min-width: 0;
-}
-
-.pane-title h3 {
-  font-size: 1rem;
-  font-weight: 600;
-  color: hsl(var(--foreground));
-  margin: 0;
-  white-space: nowrap;
-}
-
-.selected-count {
-  font-size: 0.8rem;
-  color: hsl(var(--muted-foreground));
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.pane-actions {
-  display: flex;
-  gap: 0.5rem;
-  flex-shrink: 0;
-}
-
-.action-btn {
-  padding: 0.4rem 0.75rem;
+  max-width: 420px;
+  height: 36px;
+  padding-inline: 10px;
+  border: var(--line);
+  border-radius: 7px;
   background: hsl(var(--background));
-  color: hsl(var(--foreground));
-  border: 1px solid hsl(var(--border));
-  border-radius: 0.375rem;
-  font-size: 0.8rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  white-space: nowrap;
 }
-
-.action-btn:hover {
-  background: hsl(var(--accent));
-  border-color: hsl(var(--accent));
-}
-
-.action-btn.primary {
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
-  border-color: hsl(var(--primary));
-}
-
-.action-btn.primary:hover {
-  opacity: 0.9;
-}
-
-/* Pane内容 */
-.pane-content {
-  padding: 1.25rem;
-}
-
-/* 添加输入框 */
-.add-input-group {
-  display: flex;
-  gap: 0.75rem;
-  margin-bottom: 1.5rem;
-  padding: 1rem;
-  background: hsl(var(--muted) / 0.3);
-  border-radius: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.channel-input {
-  flex: 1;
-  min-width: 250px;
-  padding: 0.75rem 1rem;
-  border: 1px solid hsl(var(--border));
-  border-radius: 0.5rem;
-  background: hsl(var(--background));
-  color: hsl(var(--foreground));
-  font-size: 0.875rem;
-  outline: none;
-}
-
-.channel-input:focus {
-  border-color: hsl(var(--primary));
-  box-shadow: 0 0 0 3px hsl(var(--primary) / 0.1);
-}
-
-.confirm-btn,
-.cancel-btn {
-  padding: 0.75rem 1.25rem;
-  border: none;
-  border-radius: 0.5rem;
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.confirm-btn {
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
-}
-
-.confirm-btn:hover {
-  opacity: 0.9;
-}
-
-.cancel-btn {
-  background: hsl(var(--muted));
-  color: hsl(var(--muted-foreground));
-}
-
-.cancel-btn:hover {
-  background: hsl(var(--accent));
-}
-
-/* 项目网格 */
 .items-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 0.5rem;
-  max-height: 400px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+  gap: 8px;
+  padding: 2px var(--inset) 16px;
+  max-height: max(210px, calc(100dvh - 320px));
   overflow-y: auto;
-  padding: 0.25rem;
+  scrollbar-width: thin;
 }
-
-.items-grid::-webkit-scrollbar {
-  width: 8px;
-}
-
-.items-grid::-webkit-scrollbar-track {
-  background: hsl(var(--muted));
-  border-radius: 4px;
-}
-
-.items-grid::-webkit-scrollbar-thumb {
-  background: hsl(var(--muted-foreground) / 0.3);
-  border-radius: 4px;
-}
-
-.items-grid::-webkit-scrollbar-thumb:hover {
-  background: hsl(var(--muted-foreground) / 0.5);
-}
-
-/* 项目卡片 */
-.item-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 0.5rem 0.75rem;
-  background: hsl(var(--background));
-  border: 1px solid hsl(var(--border));
-  border-radius: 0.5rem;
+.channels { grid-template-columns: repeat(auto-fill, minmax(min(100%, 205px), 1fr)); }
+.item-card { gap: 0; border: var(--line); border-radius: 8px; font-size: 13px; }
+.item-card:has(:checked) { background: hsl(var(--primary) / .045); border-color: hsl(var(--primary) / .24); }
+.item-card:hover { border-color: hsl(var(--primary) / .65); }
+.item-card label { flex: 1; min-width: 0; min-height: 40px; align-self: stretch; padding: 7px 10px; cursor: pointer; }
+.item-card input { width: 16px; height: 16px; flex: none; accent-color: var(--blue); cursor: pointer; }
+.item-name { overflow-wrap: anywhere; }
+.custom-badge { margin-left: auto; font-size: 11px; color: var(--quiet); white-space: nowrap; }
+.item-card .delete-btn { padding: 6px; margin-right: 2px; color: var(--quiet); }
+.delete-btn:hover { color: #dc2626; background: #fef2f2; }
+.detection-card { padding: 20px var(--inset); justify-content: space-between; cursor: pointer; }
+.detection-description { display: block; color: var(--quiet); font-size: 13px; margin-top: 4px; }
+.detection-card input {
+  appearance: none;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  background: #94a3b8;
+  border-radius: 14px;
   cursor: pointer;
-  transition: all 0.2s ease;
-  position: relative;
-  min-height: 60px;
+  padding: 3px;
 }
-
-.item-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-  border-color: hsl(var(--primary) / 0.5);
-}
-
-.item-card.selected {
-  background: hsl(var(--primary) / 0.1);
-  border-color: hsl(var(--primary));
-}
-
-.detection-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  padding: 1rem 1.125rem;
-  border: 1px solid hsl(var(--border));
-  border-radius: 0.75rem;
-  background: hsl(var(--background));
-  cursor: pointer;
-}
-
-.detection-copy {
-  min-width: 0;
-}
-
-.detection-title {
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: hsl(var(--foreground));
-}
-
-.detection-description {
-  margin: 0.4rem 0 0;
-  font-size: 0.82rem;
-  line-height: 1.5;
-  color: hsl(var(--muted-foreground));
-}
-
-.toggle-shell {
-  flex-shrink: 0;
-}
-
-.toggle-input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.toggle-track {
-  display: inline-flex;
-  align-items: center;
-  width: 2.75rem;
-  height: 1.6rem;
-  padding: 0.125rem;
-  border-radius: 9999px;
-  background: hsl(var(--muted));
-  transition: background-color 0.2s ease;
-}
-
-.toggle-track.active {
-  background: hsl(var(--primary) / 0.85);
-}
-
-.toggle-thumb {
-  width: 1.35rem;
-  height: 1.35rem;
-  border-radius: 9999px;
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
-  transition: transform 0.2s ease;
-}
-
-.toggle-track.active .toggle-thumb {
-  transform: translateX(1.15rem);
-}
-
-.item-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.25rem;
-  margin-bottom: 0.5rem;
-}
-
-.item-name {
-  font-size: 0.8rem;
-  font-weight: 500;
-  color: hsl(var(--foreground));
-  text-align: center;
-  word-break: break-word;
-}
-
-.custom-badge {
-  font-size: 0.7rem;
-  padding: 0.15rem 0.5rem;
-  background: hsl(var(--accent));
-  color: hsl(var(--accent-foreground));
-  border-radius: 9999px;
-  font-weight: 600;
-}
-
-.item-actions {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-/* 复选框 */
-.checkbox {
+.detection-card input::before {
+  content: '';
+  display: block;
   width: 18px;
   height: 18px;
-  border: 2px solid hsl(var(--border));
-  border-radius: 0.25rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.2s ease;
+  border-radius: 50%;
+  background: white;
+  transition: transform .15s;
 }
-
-.checkbox.checked {
-  background: hsl(var(--primary));
-  border-color: hsl(var(--primary));
-}
-
-.check-icon {
-  width: 12px;
-  height: 12px;
-  color: hsl(var(--primary-foreground));
-}
-
-/* 删除按钮 */
-.delete-btn {
-  padding: 0.1rem 0.3rem;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  font-size: 0.9rem;
-  opacity: 0.5;
-  transition: all 0.2s ease;
-  color: hsl(var(--destructive));
-}
-
-.delete-btn:hover {
-  opacity: 1;
-  background: hsl(var(--destructive) / 0.1);
-  border-radius: 0.25rem;
-}
-
-/* 底部操作栏 */
-.action-icon { display: none; }
-
-.action-bar {
-  display: flex;
-  justify-content: center;
-  gap: 1rem;
-  padding: 2rem 0;
-  margin-top: 1rem;
-  border-top: 2px solid hsl(var(--border));
-}
-
-.reset-btn,
-.export-btn,
-.save-btn {
-  padding: 0.75rem 1.5rem;
-  border: none;
-  border-radius: 0.5rem;
-  font-size: 0.875rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.reset-btn {
-  background: hsl(var(--muted));
-  color: hsl(var(--muted-foreground));
-}
-
-.reset-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px hsl(var(--primary) / 0.4);
-}
-
-.export-btn {
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
-  border: 1px solid hsl(var(--border));
-}
-
-.export-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px hsl(var(--primary) / 0.4);
-}
-
-.save-btn {
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
-  box-shadow: 0 2px 8px hsl(var(--primary) / 0.3);
-}
-
-.save-btn:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px hsl(var(--primary) / 0.4);
-}
-
-.save-btn.success {
-  background: #10b981;
-}
-
-/* 模态框样式 */
+.detection-card input:checked { background: var(--blue); }
+.detection-card input:checked::before { transform: translateX(16px); }
+.action-bar { padding: 12px var(--inset); border-top: var(--line); }
+.export-btn { margin-right: auto; }
+.save-btn { background: var(--blue); color: white; min-width: 108px; }
+.save-btn:hover { background: #1d4ed8; }
+.save-btn.success { background: #047857; }
+.account-pane { padding: var(--inset); }
+.account-pane .service-manager { padding: 0; }
+.account-pane :deep(.back-button) { margin-bottom: 10px; }
+.account-pane :deep(.header-section) { margin-bottom: 16px; }
+.account-pane :deep(.header-section h1) { font-size: 18px; line-height: 1.5; margin-bottom: 2px; }
+.account-pane :deep(.header-section p) { font-size: 13px; }
 .modal-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(4px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  inset: 0;
   z-index: 1000;
-  padding: 1rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 14px;
+  background: rgb(15 23 42 / .42);
 }
-
-.modal-content {
-  background: hsl(var(--background));
-  border: 1px solid hsl(var(--border));
-  border-radius: 1rem;
-  max-width: 800px;
-  width: 100%;
-  max-height: 90vh;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-  animation: modalSlideUp 0.3s ease-out;
-}
-
-@keyframes modalSlideUp {
-  from {
-    opacity: 0;
-    transform: translateY(20px) scale(0.95);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.modal-header {
-  padding: 1.5rem;
-  border-bottom: 1px solid hsl(var(--border));
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.modal-title {
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: hsl(var(--foreground));
-  margin: 0;
-}
-
-.modal-close {
-  padding: 0.5rem;
-  background: transparent;
-  border: none;
-  color: hsl(var(--muted-foreground));
-  cursor: pointer;
-  border-radius: 0.375rem;
-  transition: all 0.2s ease;
-}
-
-.modal-close:hover {
-  background: hsl(var(--accent));
-  color: hsl(var(--accent-foreground));
-}
-
-.modal-body {
-  padding: 1.5rem;
-  overflow-y: auto;
-  flex: 1;
-}
-
-.export-info {
-  margin-bottom: 1.5rem;
-}
-
-.export-info p {
-  color: hsl(var(--muted-foreground));
-  margin-bottom: 1rem;
-  font-size: 0.95rem;
-}
-
-.github-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  color: hsl(var(--primary));
-  text-decoration: none;
-  font-weight: 500;
-  font-size: 0.95rem;
-  padding: 0.5rem 1rem;
-  background: hsl(var(--primary) / 0.1);
-  border-radius: 0.5rem;
-  transition: all 0.2s ease;
-}
-
-.github-link:hover {
-  background: hsl(var(--primary) / 0.2);
-  transform: translateX(4px);
-}
-
-/* 配置区域 */
-.export-section {
-  margin-bottom: 1.5rem;
-  border: 1px solid hsl(var(--border));
-  border-radius: 0.75rem;
-  overflow: hidden;
-  transition: all 0.2s ease;
-}
-
-.export-section:hover {
-  border-color: hsl(var(--primary) / 0.3);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
-}
-
-.export-section:last-child {
-  margin-bottom: 0;
-}
-
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1rem 1.25rem;
-  background: hsl(var(--muted) / 0.3);
-  border-bottom: 1px solid hsl(var(--border));
-}
-
-.section-title {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
-  color: hsl(var(--foreground));
-}
-
-.section-icon {
-  font-size: 1.25rem;
-}
-
-.copy-section-btn {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 1rem;
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
-  border: none;
-  border-radius: 0.375rem;
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.copy-section-btn:hover {
-  background: hsl(var(--primary) / 0.9);
-  transform: translateY(-1px);
-  box-shadow: 0 2px 8px hsl(var(--primary) / 0.3);
-}
-
-.copy-section-btn:active {
-  transform: translateY(0);
-}
-
-.export-content {
-  background: hsl(var(--background));
-  padding: 1rem;
-}
-
+.modal-content { width: min(660px, 100%); min-width: 0; max-height: 90dvh; overflow: auto; }
+.modal-header, .section-header { justify-content: space-between; }
+.modal-header { padding: 10px var(--inset); border-bottom: var(--line); }
+.modal-title { font-size: 17px; font-weight: 600; }
+.modal-header .modal-close { padding: 6px; color: var(--quiet); }
+.modal-body { padding: var(--inset); }
+.github-link { color: var(--blue); font-size: 13px; }
+.github-link:hover { text-decoration: underline; }
+.export-section { margin-top: 14px; }
+.section-title { font-weight: 600; }
 .export-code {
-  margin: 0;
-  font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, 'DejaVu Sans Mono', monospace;
-  font-size: 0.875rem;
-  line-height: 1.6;
-  color: hsl(var(--foreground));
-  white-space: pre-wrap;
-  word-wrap: break-word;
-}
-
-.modal-footer {
-  padding: 1.5rem;
-  border-top: 1px solid hsl(var(--border));
-  display: flex;
-  justify-content: center;
-  gap: 1rem;
-}
-
-.modal-close-btn-footer {
-  padding: 0.75rem 2rem;
+  margin-top: 6px;
+  padding: 12px;
+  border-radius: 7px;
   background: hsl(var(--muted));
-  color: hsl(var(--muted-foreground));
-  border: none;
-  border-radius: 0.5rem;
-  font-size: 0.875rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  max-height: 24dvh;
+  overflow: auto;
 }
-
-.modal-close-btn-footer:hover {
-  background: hsl(var(--accent));
-  color: hsl(var(--accent-foreground));
-}
-
-/* 模态框过渡动画 */
-.modal-fade-enter-active,
-.modal-fade-leave-active {
-  transition: opacity 0.3s ease;
-}
-
-.modal-fade-enter-from,
-.modal-fade-leave-to {
-  opacity: 0;
-}
-
-.modal-fade-enter-active .modal-content,
-.modal-fade-leave-active .modal-content {
-  transition: transform 0.3s ease, opacity 0.3s ease;
-}
-
-.modal-fade-enter-from .modal-content,
-.modal-fade-leave-to .modal-content {
-  transform: translateY(20px) scale(0.95);
-  opacity: 0;
-}
-
-/* 响应式设计 */
+.modal-footer { text-align: right; padding: 0 var(--inset) 12px; }
+.modal-close-btn-footer { color: var(--blue); }
 @media (max-width: 768px) {
-  .config-container {
-    padding: 0 0 var(--mobile-footer-height, 3.15rem);
-  }
-
-  .tabs-nav {
-    gap: 3px;
-    padding: 4px;
-    margin-bottom: 12px;
-    border-radius: 10px;
-    background: #f3f4f6;
-    overflow-y: hidden;
-    scrollbar-width: none;
-  }
-
-  .tabs-nav::-webkit-scrollbar { display: none; }
-
-  .tab-button {
-    flex: 1 0 calc((100% - 6px) / 3);
-    gap: 5px;
-    min-height: 36px;
-    padding: 5px 4px;
-    font-size: clamp(12px, 3.4vw, 14px);
-    font-weight: 600;
-    color: #475062;
-  }
-
-  .tab-button.active {
-    background: #3869df;
-    color: white;
-    box-shadow: 0 1px 3px rgb(37 82 169 / 18%);
-  }
-
-  .tab-label:has(+ .tab-count)::after {
-    content: '·';
-    margin-left: 4px;
-  }
-
-  .tab-count {
-    font-size: 12px;
-    min-width: 22px;
-    height: 20px;
-    padding-inline: 6px;
-    background: #e4e7ec;
-    color: #586072;
-  }
-
-  .tab-button.active .tab-count,
-  .tab-button.active .tab-status {
-    background: rgb(255 255 255 / 20%);
-    border-color: transparent;
-    color: white;
-  }
-
-  .tab-content {
-    min-height: 0;
-    border-top: 1px solid hsl(var(--border));
-    border-radius: 12px;
-  }
-
-  .pane-header {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.75rem;
-  }
-
-  .pane-title {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.25rem;
-  }
-
-  .pane-actions {
-    width: 100%;
-    justify-content: stretch;
-  }
-
-  .action-btn {
-    flex: 1;
-    padding: 0.5rem;
-    font-size: 0.75rem;
-  }
-
-  .items-grid {
-    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
-    max-height: 300px;
-  }
-
-  .add-input-group {
-    flex-direction: column;
-  }
-
-  .detection-card {
-    align-items: flex-start;
-  }
-
-  .channel-input {
-    width: 100%;
-    min-width: auto;
-  }
-
-  .action-bar {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px 12px;
-    margin-top: 16px;
-    padding: 0 0 12px;
-    border: 0;
-  }
-
-  .action-bar button {
-    justify-content: center;
-    min-height: 44px;
-    padding: 8px;
-    transform: none;
-  }
-
-  .action-icon {
-    display: block;
-    width: 17px;
-    height: 17px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.9;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .export-btn {
-    background: #eff5fd;
-    color: #305ca7;
-    border-color: #c5d5eb;
-  }
-
-  .reset-btn {
-    background: #f3f4f6;
-    color: #475062;
-  }
-
-  .action-bar .save-btn {
-    grid-column: 1 / -1;
-    min-height: 46px;
-  }
-
-  .save-btn:not(.success) { background: #3869df; }
-
-  .modal-content {
-    max-height: 95vh;
-    margin: 0.5rem;
-  }
-
-  .modal-header {
-    padding: 1rem;
-  }
-
-  .modal-title {
-    font-size: 1.25rem;
-  }
-
-  .modal-body {
-    padding: 1rem;
-  }
-
-  .modal-footer {
-    padding: 1rem;
-  }
-
-  .modal-close-btn-footer {
-    width: 100%;
-    justify-content: center;
-  }
-
-  .section-header {
-    flex-direction: column;
-    gap: 0.75rem;
-    align-items: stretch;
-  }
-
-  .copy-section-btn {
-    width: 100%;
-    justify-content: center;
-  }
-
-  .export-code {
-    font-size: 0.75rem;
-  }
+  .config-container, .modal-content { --inset: 12px; font-size: 13px; }
+  .config-container { padding-top: 0; }
+  .tabs-nav { padding: 8px; gap: 2px; }
+  .tabs-nav .tab-button { padding-inline: 9px; gap: 5px; }
+  .pane-header, .add-input-group { gap: 6px; }
+  .config-content .action-btn { min-height: 38px; padding-inline: 8px; }
+  .items-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; max-height: max(180px, calc(100dvh - 350px)); }
+  .item-card label { min-height: 44px; padding: 6px 8px; gap: 6px; }
+  .item-card:has(.custom-badge) { grid-column: 1 / -1; }
+  .action-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .action-bar button { min-height: 42px; min-width: 0; padding: 6px 2px; margin: 0; }
+  .add-input-group input { font-size: 16px; }
+}
+@media (max-width: 390px) {
+  .action-bar .action-icon, .add-btn .action-icon { display: none; }
 }
 </style>
