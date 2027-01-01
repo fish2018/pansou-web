@@ -1,0 +1,70 @@
+user nginx;
+worker_processes ${NGINX_WORKER_PROCESSES};
+worker_shutdown_timeout 15s;
+pid /var/run/nginx.pid;
+error_log "${NGINX_ERROR_LOG}" warn;
+
+events {
+    worker_connections ${NGINX_WORKER_CONNECTIONS};
+    multi_accept on;
+}
+
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    sendfile on;
+    tcp_nopush on;
+    keepalive_timeout 60s;
+    client_header_timeout 15s;
+    client_body_timeout 15s;
+    send_timeout 30s;
+    client_max_body_size 1m;
+
+    # SPA 回退到 index.html 后也要重新验证，静态资源可按文件名缓存。
+    map $uri $html_cache_control {
+        default "";
+        ~*\.html$ "no-cache, no-store, must-revalidate";
+    }
+
+    # 账号管理路由的路径中可能含用户名、账号标识或会话哈希。
+    map $uri $access_uri {
+        ~^/(?<account_plugin>qqpd|weibo|gying|woniu)/ /$account_plugin/;
+        default $uri;
+    }
+    # 记录状态和分段耗时，访问日志省略查询串及认证头。
+    log_format pansou '$remote_addr [$time_local] "$request_method $access_uri $server_protocol" '
+                      '$status $body_bytes_sent rt=$request_time uct=$upstream_connect_time '
+                      'urt=$upstream_response_time us=$upstream_status';
+    access_log "${NGINX_ACCESS_LOG}" pansou;
+
+    gzip on;
+    gzip_comp_level 3;
+    gzip_min_length 1024;
+    gzip_types application/json application/javascript application/xml text/plain text/css text/xml image/svg+xml;
+    gzip_vary on;
+    gzip_proxied any;
+
+    upstream pansou_backend {
+        server ${PANSOU_HOST}:${PANSOU_PORT};
+        keepalive ${NGINX_UPSTREAM_KEEPALIVE};
+        keepalive_timeout 30s;
+    }
+
+    # 所有 API 和管理路由共用这一组请求头，避免 location 覆盖继承。
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Accept-Encoding "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_connect_timeout 3s;
+    proxy_send_timeout 15s;
+    proxy_read_timeout 75s;
+    # 普通 JSON 在内存中缓冲，尽早释放上游连接。大响应按客户端速度转发。
+    proxy_buffering on;
+    proxy_buffers 8 8k;
+    proxy_max_temp_file_size 0;
+
+    include /etc/nginx/conf.d/*.conf;
+}

@@ -238,4 +238,3 @@ export interface LinkCheckResponse {
 export * from './qqpd' 
 export * from './gying'
 export * from './weibo'
-export * from './panlian'

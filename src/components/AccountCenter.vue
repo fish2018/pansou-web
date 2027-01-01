@@ -4,7 +4,6 @@ import api from '@/api'
 import AccountServiceCard from '@/components/AccountServiceCard.vue'
 import QQPDIcon from '@/components/icons/QQPDIcon.vue'
 import GyingIcon from '@/components/icons/GyingIcon.vue'
-import PanlianIcon from '@/components/icons/PanlianIcon.vue'
 import WeiboIcon from '@/components/icons/WeiboIcon.vue'
 import WoniuIcon from '@/components/icons/WoniuIcon.vue'
 import {
@@ -21,11 +20,11 @@ const props = defineProps<Props>()
 
 // 定义事件
 const emit = defineEmits<{
-  (e: 'navigate', page: 'qqpd' | 'gying' | 'panlian' | 'weibo' | 'woniu'): void
+  (e: 'navigate', page: 'qqpd' | 'gying' | 'weibo' | 'woniu'): void
 }>()
 
 const gyingBaseURL = ref(getStoredGyingBaseURL())
-const services = ['qqpd', 'gying', 'panlian', 'weibo', 'woniu'] as const
+const services = ['qqpd', 'gying', 'weibo', 'woniu'] as const
 type Service = typeof services[number]
 interface AccountStatus {
   logged_in: boolean
@@ -149,18 +148,6 @@ const navigateToService = (service: Service) => {
           @manage="navigateToService('gying')"
         />
 
-        <AccountServiceCard
-          :icon-component="PanlianIcon"
-          name="盘链"
-          description="用户名密码登录，验证盘链搜索与网盘链接抓取"
-          :account-count="accounts.panlian?.length ?? 0"
-          :empty-status="statusLabels.panlian"
-          :enabled="enabledServices.includes('panlian')"
-          :status-text="statusText('panlian')"
-          external-link="https://pinglian.lol/"
-          @manage="navigateToService('panlian')"
-        />
-        
         <!-- 蜗牛卡片 -->
         <AccountServiceCard
           :icon-component="WoniuIcon"
@@ -193,7 +180,7 @@ const navigateToService = (service: Service) => {
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"/>
         </svg>
         <p class="empty-text">后端未启用任何需要登录的服务</p>
-        <p class="empty-hint">请在后端配置中启用 qqpd、gying、panlian、weibo 或 woniu 插件</p>
+        <p class="empty-hint">请在后端配置中启用 qqpd、gying、weibo 或 woniu 插件</p>
       </div>
     </div>
   </div>

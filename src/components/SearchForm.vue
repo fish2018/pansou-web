@@ -3,6 +3,7 @@ import { ref, watch } from 'vue';
 import type { SearchParams } from '@/api';
 import type { HealthStatus } from '@/api';
 import type { FilterConfig } from '@/types';
+import { resolvePluginSelection } from '@/utils/pluginSelection';
 import { Button, Input, Icons } from '@/components/ui';
 import FilterIcon from '@/components/icons/FilterIcon.vue';
 
@@ -45,28 +46,14 @@ const loadUserConfig = () => {
     const savedPlugins = localStorage.getItem('pansou_plugins');
     const savedDiskTypes = localStorage.getItem('pansou_disk_types');
     
-    // 如果用户已手动设置，使用用户设置
-    if (savedChannels !== null || savedPlugins !== null) {
-      return {
-        channels: savedChannels ? JSON.parse(savedChannels) : [],
-        plugins: savedPlugins ? JSON.parse(savedPlugins) : [],
-        cloudTypes: savedDiskTypes ? JSON.parse(savedDiskTypes) : undefined
-      };
-    }
-    
-    // 如果用户未设置，使用传入的后端配置
-    if (props.backendHealth) {
-      return {
-        channels: props.backendHealth.channels || [],
-        plugins: props.backendHealth.plugins || [],
-        cloudTypes: savedDiskTypes ? JSON.parse(savedDiskTypes) : undefined
-      };
-    }
-    
+    const selected = savedPlugins ? JSON.parse(savedPlugins) : null;
+    const defaultChannels = savedPlugins === null ? props.backendHealth?.channels ?? [] : [];
     return {
-      channels: [],
-      plugins: [],
-      cloudTypes: undefined
+      channels: savedChannels ? JSON.parse(savedChannels) : defaultChannels,
+      plugins: props.backendHealth
+        ? resolvePluginSelection(props.backendHealth.plugins ?? [], selected)
+        : selected ?? [],
+      cloudTypes: savedDiskTypes ? JSON.parse(savedDiskTypes) : undefined
     };
   } catch (err) {
     console.error('加载配置失败:', err);

@@ -13,6 +13,8 @@ dist
 dist-ssr
 coverage
 *.local
+/.env
+/ssl/
 
 /cypress/videos/
 /cypress/screenshots/

@@ -3,11 +3,11 @@ import { ref, nextTick, onMounted, onUnmounted, computed, watch } from 'vue';
 import { type HealthStatus } from '@/api';
 import type { DetectionSettings } from '@/types';
 import { getDefaultDetectionSettings, loadDetectionSettings, persistDetectionSettings } from '@/utils/linkDetection';
+import { resolvePluginSelection } from '@/utils/pluginSelection';
 
 import QQPDManager from '@/components/QQPDManager.vue';
 import AccountCenter from '@/components/AccountCenter.vue';
 import GyingManager from '@/components/GyingManager.vue';
-import PanlianManager from '@/components/PanlianManager.vue';
 import WeiboManager from '@/components/WeiboManager.vue';
 import WoniuManager from '@/components/WoniuManager.vue';
 
@@ -15,7 +15,6 @@ const emit = defineEmits<{ 'session-change': [] }>();
 const managers = {
   qqpd: QQPDManager,
   gying: GyingManager,
-  panlian: PanlianManager,
   weibo: WeiboManager,
   woniu: WoniuManager,
 };
@@ -82,11 +81,7 @@ const allChannels = computed(() => {
 });
 
 const availablePlugins = computed(() => healthData.value?.plugins ?? []);
-const selectedPlugins = computed(() => {
-  if (pluginSelection.value === null) return availablePlugins.value;
-  const selected = new Set(pluginSelection.value);
-  return availablePlugins.value.filter(plugin => selected.has(plugin));
-});
+const selectedPlugins = computed(() => resolvePluginSelection(availablePlugins.value, pluginSelection.value));
 
 const accountPlugins = computed(() => {
   const supported = props.backendHealth?.management_plugins ?? availablePlugins.value;
