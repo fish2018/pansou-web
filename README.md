@@ -99,21 +99,21 @@ Docker会自动选择适合您系统的架构版本。
 
 | 变量名 | 默认值 | 作用 |
 |---|---|---|
-| `PANSOU_MEM_LIMIT` / `PANSOU_MEMORY_MIB` | `2g` / `1024` | Compose 容器内存上限和 Rust 内部预算（MiB），给 Nginx、连接和文件缓存预留余量 |
+| `PANSOU_MEM_LIMIT` / `PANSOU_MEMORY_MIB` | `2g` / `1152` | Compose 容器内存上限和 Rust 内部预算（MiB），给 Nginx、连接和文件缓存预留余量 |
 | `TOKIO_WORKER_THREADS` / `MALLOC_ARENA_MAX` | 自动 / `4` | Tokio 按可用 CPU 选择线程数，自动最多 16 个。后者限制每个进程的 glibc 分配区数量 |
 | `NGINX_WORKER_PROCESSES` / `NGINX_WORKER_CONNECTIONS` | `auto` / `32768` | 按可用 CPU 和配额自动启动 1–8 个工作进程。连接槽按进程计算，客户端和上游均占用 |
 | `NGINX_UPSTREAM_KEEPALIVE` | `128` | 每个 Nginx 工作进程可复用的空闲后端连接上限 |
 | `HTTP_LISTEN_BACKLOG` / `TCP_MAX_SYN_BACKLOG` | `8192` / `8192` | 前者设置 Nginx、Rust 监听队列和容器的 `somaxconn`，后者设置容器半连接队列上限 |
 | `HTTP_MAX_CONNS` / `HTTP_IDLE_TIMEOUT` | `16384` / `60` | Rust 入站连接上限和空闲超时（秒） |
 | `HTTP_MAX_IDLE_PER_HOST` / `UPSTREAM_IDLE_CONN_TIMEOUT_SECONDS` | `12` / `60` | Rust 出站连接池每个主机的空闲连接上限和空闲超时（秒） |
-| `HTTP_POOL_MIB` / `HTTP_INFLIGHT_MIB` / `HTTP_PARSER_MIB` | `16` / `128` / `64` | 出站连接池、在途正文和解析预算上限（MiB） |
+| `HTTP_POOL_MIB` / `HTTP_INFLIGHT_MIB` / `HTTP_PARSER_MIB` | `16` / `96` / `48` | 出站连接池、在途正文和解析预算上限（MiB） |
 | `CONCURRENCY` | 自动 | 频道数 + 启用的插件数 + 10，镜像默认 171。自动最多 256，显式设置最多 512 |
-| `OUTBOUND_MAX_CONCURRENCY` | `128` | 全局出站并发上限，单主机最多 12 |
-| `SEARCH_ADMISSION_MAX_WAITERS` / `SEARCH_ADMISSION_WAIT_MS` | `64` / `100` | 等待新批次名额的队列上限和等待时间（毫秒），等待时间设为 0 时立即尝试 |
+| `OUTBOUND_MAX_CONCURRENCY` | `160` | 全局出站并发上限，单主机最多 12 |
+| `SEARCH_ADMISSION_MAX_WAITERS` / `SEARCH_ADMISSION_WAIT_MS` | `128` / `150` | 等待新批次名额的队列上限和等待时间（毫秒），等待时间设为 0 时立即尝试 |
 | `ASYNC_RESPONSE_TIMEOUT` | `4` | 首次响应等待秒数。插件和单频道默认期限均为 10 秒 |
 | `CACHE_ENABLED` / `CACHE_TTL` | `true` / `60` | 启用搜索缓存，TTL 单位为分钟 |
-| `CACHE_L1_MIB` / `CACHE_MAX_SIZE` / `CACHE_SHARDS` | `64` / `512` / `4` | 一级内存缓存预算、持久化逻辑容量（MiB）及磁盘分片数 |
-| `CACHE_REDB_MIB` / `CACHE_QUEUE_MIB` / `CHECK_CACHE_MIB` | `16` / `16` / `16` | redb 页缓存、写入队列和验链缓存预算上限（MiB） |
+| `CACHE_L1_MIB` / `CACHE_MAX_SIZE` / `CACHE_SHARDS` | `48` / `512` / `4` | 一级内存缓存预算、持久化逻辑容量（MiB）及磁盘分片数 |
+| `CACHE_REDB_MIB` / `CACHE_QUEUE_MIB` / `CHECK_CACHE_MIB` | `16` / `16` / `12` | redb 页缓存、写入队列和验链缓存预算上限（MiB） |
 
 Compose 将每个进程的 `nofile` 软、硬限制均设为 65536。镜像构建时预压缩较大的 JS、CSS 和 SVG，Nginx 根据客户端支持情况发送预压缩文件或动态压缩 JSON。代理响应使用内存缓冲，避免写入临时文件。
 
