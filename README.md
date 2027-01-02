@@ -90,12 +90,14 @@ Docker会自动选择适合您系统的架构版本。
 | `DOMAIN` | `localhost` | Nginx 服务域名，填写主机名 |
 | `PANSOU_HOST` / `PANSOU_PORT` | `127.0.0.1` / `8888` | Nginx 上游地址和 Rust 端口，外部只需访问 Nginx |
 | `CHANNELS` | 111 个 TG 频道 | 以逗号分隔，覆盖默认列表 |
-| `ENABLED_PLUGINS` | [50 个插件](Dockerfile) | 逗号分隔的插件 ID，显式留空关闭全部插件 |
+| `ENABLED_PLUGINS` | [52 个插件](Dockerfile) | 逗号分隔的插件 ID 覆盖默认值，显式留空关闭全部插件 |
 | `PROXY` / `NO_PROXY` | 空 | 出站代理和排除地址。使用容器可达的主机与端口，例如同一 Docker 网络内的 `socks5://proxy:1080` |
+
+首次使用时，前端默认选中 `/api/health` 返回的全部插件。浏览器已保存自选列表时，可在“搜索插件”中勾选新增插件，再点“保存配置”。
 
 ### 性能配置
 
-默认配置面向 **4 核、4 GiB 及以上**的主机。可使用 4 核时，Nginx 自动启动 4 个工作进程，Rust 使用 4 个 Tokio 工作线程，内存预算允许 27 个搜索批次并行。相同关键词和来源的请求可以合并，首次搜索多个来源可能占用多个批次。部署后通过 `/api/health` 的 `resources.http`、`resources.budget.max_batches` 和 `resources.outbound_limit` 核对后端实际限制。
+默认配置面向 **4 核、4 GiB 及以上**的主机。可使用 4 核时，Nginx 自动启动 4 个工作进程，Rust 使用 4 个 Tokio 工作线程，内存预算允许 30 个搜索批次并行。相同关键词和来源的请求可以合并，首次搜索多个来源可能占用多个批次。部署后通过 `/api/health` 的 `resources.http`、`resources.budget.max_batches` 和 `resources.outbound_limit` 核对后端实际限制。
 
 | 变量名 | 默认值 | 作用 |
 |---|---|---|
@@ -107,7 +109,7 @@ Docker会自动选择适合您系统的架构版本。
 | `HTTP_MAX_CONNS` / `HTTP_IDLE_TIMEOUT` | `16384` / `60` | Rust 入站连接上限和空闲超时（秒） |
 | `HTTP_MAX_IDLE_PER_HOST` / `UPSTREAM_IDLE_CONN_TIMEOUT_SECONDS` | `12` / `60` | Rust 出站连接池每个主机的空闲连接上限和空闲超时（秒） |
 | `HTTP_POOL_MIB` / `HTTP_INFLIGHT_MIB` / `HTTP_PARSER_MIB` | `16` / `96` / `48` | 出站连接池、在途正文和解析预算上限（MiB） |
-| `CONCURRENCY` | 自动 | 频道数 + 启用的插件数 + 10，镜像默认 171。自动最多 256，显式设置最多 512 |
+| `CONCURRENCY` | 镜像自动，Compose 为 `256` | 频道数 + 启用的插件数 + 10，镜像默认 173。自动最多 256，显式设置最多 512 |
 | `OUTBOUND_MAX_CONCURRENCY` | `160` | 全局出站并发上限，单主机最多 12 |
 | `SEARCH_ADMISSION_MAX_WAITERS` / `SEARCH_ADMISSION_WAIT_MS` | `128` / `150` | 等待新批次名额的队列上限和等待时间（毫秒），等待时间设为 0 时立即尝试 |
 | `ASYNC_RESPONSE_TIMEOUT` | `4` | 首次响应等待秒数。插件和单频道默认期限均为 10 秒 |

@@ -123,7 +123,7 @@
               <label class="form-group">
                 链接状态
                 <select v-model="searchForm.validity" class="form-select">
-                  <option value="">省略 validity</option>
+                  <option value="">省略 validity（默认 all）</option>
                   <option value="all">all · 全部状态</option>
                   <option value="valid_or_unknown">valid_or_unknown · 有效和未知</option>
                   <option value="valid">valid · 仅有效</option>
@@ -892,8 +892,8 @@ const searchParams = [
   { name: 'plugins', type: 'string[]', required: false, description: '与已启用插件取交集，忽略大小写，空时使用全部可用插件' },
   { name: 'cloud_types', type: 'string[]', required: false, description: '只限制 merged_by_type，原始记录仍可含其他盘型' },
   { name: 'tags', type: 'boolean', required: false, description: '请求链接级媒体标签，默认 false。GET 使用 true 或 false，POST 使用 JSON 布尔值' },
-  { name: 'validity', type: 'string', required: false, description: '省略时跳过状态组合。all 返回全部，valid_or_unknown 排除失效，valid 仅保留有效' },
-  { name: 'ext', type: 'object', required: false, description: '影响插件缓存键。例如 ikantv、nyaa、thepiratebay 支持 title_en' },
+  { name: 'validity', type: 'string', required: false, description: '默认 all，返回全部链接及其状态。valid_or_unknown 排除失效，valid 仅保留有效' },
+  { name: 'ext', type: 'object', required: false, description: 'title_en 只影响使用它的插件及其缓存键。nyaa 和 thepiratebay 用英文名替换关键词，ikantv 同时使用原词和英文名' },
   { name: 'filter', type: 'object', required: false, description: '过滤配置，格式: {"include":["高码","hdr"],"exclude":["预告","抢先"]}\u3002忽略大小写，组内任一命中。合并视图匹配 note，记录视图匹配标题和作品名' }
 ];
 
@@ -928,7 +928,7 @@ const searchResponseFields = [
   { name: 'merged_by_type.{type}[].datetime', type: 'string', description: '可选 ISO 8601 时间' },
   { name: 'merged_by_type.{type}[].source', type: 'string', description: '数据来源(tg:频道名 或 plugin:插件名)' },
   { name: 'merged_by_type.{type}[].tags', type: 'string[]', description: '该合并项采用的来源链接的媒体标签' },
-  { name: 'merged_by_type.{type}[].validity / results[].links[].validity', type: 'object', description: '请求 validity 时可返回已有观测，状态为 valid、invalid 或 unknown' },
+  { name: 'merged_by_type.{type}[].validity / results[].links[].validity', type: 'object', description: '链接状态为 valid、invalid 或 unknown。缺少有效观测时返回 unknown' },
   { name: 'merged_by_type.{type}[].activity', type: 'object', description: '可选磁力活跃度观测' },
   { name: 'merged_by_type.{type}[].images', type: 'string[]', description: '图片链接(可选)' }
 ];
