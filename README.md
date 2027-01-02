@@ -53,6 +53,17 @@ docker run -d --name pansou-app --restart unless-stopped --stop-timeout 90 \
 
 需要自定义服务参数时，在镜像名之前加 `-e 变量名=值`。`PANSOU_PUBLISH`、`PANSOU_MEM_LIMIT` 和 `TCP_MAX_SYN_BACKLOG` 是 Compose 变量，直接运行容器时分别用 `-p`、`--memory` 和 `--sysctl net.ipv4.tcp_max_syn_backlog=值`。
 
+### 独立部署前端
+
+已有 PanSou 后端时，可下载最新的前端静态文件和校验文件，放在同一目录中执行校验和解压。[dist.zip](https://github.com/fish2018/pansou-web/releases/latest/download/dist.zip) · [dist.zip.sha256](https://github.com/fish2018/pansou-web/releases/latest/download/dist.zip.sha256)
+
+```sh
+sha256sum -c dist.zip.sha256
+unzip dist.zip
+```
+
+将解压后的 `dist/` 设为站点根目录，把 `/api/`、`/qqpd/`、`/gying/`、`/weibo/` 和 `/woniu/` 原路径转发到 PanSou 后端。其余路径找不到静态文件时返回 `/index.html`。[Nginx 配置示例](start.sh)
+
 ### 本地开发
 
 在相邻的 `pansou` 目录执行 `docker compose up -d --wait`，或启动本地编译的 Rust API，监听 8888 端口。然后在本目录启动前端。
@@ -67,6 +78,8 @@ npm run dev -- --strictPort
 ## 镜像构建
 
 一体化镜像构建时从 [PanSou](https://github.com/fish2018/pansou) 的 `main` 分支选定同一提交，分别在 AMD64 和 ARM64 上编译 Rust 后端。镜像标签 `io.github.fish2018.pansou.revision` 记录后端提交。向 `main` 推送会发布 `latest`，推送语义化版本标签会发布相应版本。拉取请求会构建并验证镜像启动。
+
+镜像发布成功后，工作流将同一次前端构建生成的 `dist.zip` 和 SHA-256 校验文件发布到 GitHub Releases。`main` 使用 `build-<提交 SHA 前 12 位>`，推送 `v*` 标签时使用该标签。[历史版本](https://github.com/fish2018/pansou-web/releases)
 
 [镜像构建工作流](.github/workflows/build-docker.yml) · [后端文档](https://github.com/fish2018/pansou) · [API 文档](https://github.com/fish2018/pansou/blob/main/docs/API.md)
 

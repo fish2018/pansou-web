@@ -90,6 +90,24 @@ jobs:
           cp -R dist build-context/frontend-dist
           cp Dockerfile start.sh nginx.conf.template build-context/
 
+      - name: Package and verify frontend
+        run: |
+          test -s dist/index.html
+          test -d dist/assets
+          zip -qr dist.zip dist
+          unzip -tq dist.zip
+          sha256sum dist.zip > dist.zip.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: |
+            dist.zip
+            dist.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
       - name: Download backend binaries
         uses: actions/download-artifact@v4
         with:
@@ -195,3 +213,37 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+  release:
+    needs: image
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+
+      - name: Publish frontend ZIP to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c dist.zip.sha256
+          tag="build-${GITHUB_SHA::12}"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            tag="$GITHUB_REF_NAME"
+          fi
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
+            if [[ "$draft" == "false" ]]; then
+              echo "Release $tag is already published."
+              exit 0
+            fi
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --draft \
+              --title "PanSou Web $tag" \
+              --notes '下载 dist.zip 和 dist.zip.sha256，校验后解压并将 dist/ 设为站点根目录。反向代理配置见 README。'
+          fi
+          gh release upload "$tag" dist.zip dist.zip.sha256 --clobber
+          gh release edit "$tag" --draft=false --latest
