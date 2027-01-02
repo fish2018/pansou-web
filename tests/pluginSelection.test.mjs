@@ -14,3 +14,11 @@ test('explicit choices survive a plugin list change', () => {
   assert.deepEqual(resolvePluginSelection(active, ['retired', 'second']), ['second']);
   assert.deepEqual(resolvePluginSelection(active, []), []);
 });
+
+test('the former imjiaozi selection follows quarkres only after the backend merges them', () => {
+  const active = ['kkv', 'quarkres', 'xkykmovie'];
+  assert.deepEqual(resolvePluginSelection(active, ['imjiaozi']), ['quarkres']);
+  assert.deepEqual(resolvePluginSelection(active, ['imjiaozi', 'kkv']), ['kkv', 'quarkres']);
+  assert.deepEqual(resolvePluginSelection(active, ['quarkres', 'imjiaozi']), ['quarkres']);
+  assert.deepEqual(resolvePluginSelection([...active, 'imjiaozi'], ['imjiaozi']), ['imjiaozi']);
+});

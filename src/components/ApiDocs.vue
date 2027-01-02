@@ -889,7 +889,7 @@ const searchParams = [
   { name: 'refresh', type: 'boolean', required: false, description: '请求重新采集，追更时用 false' },
   { name: 'res', type: 'string', required: false, description: 'merged_by_type 按盘合并（别名 merge），results 返回记录，all 返回两种视图' },
   { name: 'src', type: 'string', required: false, description: '数据来源：all/tg/plugin，默认all' },
-  { name: 'plugins', type: 'string[]', required: false, description: '与已启用插件取交集，忽略大小写，空时使用全部可用插件' },
+  { name: 'plugins', type: 'string[]', required: false, description: '与已启用插件取交集，忽略大小写，空时使用全部可用插件。旧名 imjiaozi 会映射到 quarkres，同时指定只查询一次' },
   { name: 'cloud_types', type: 'string[]', required: false, description: '只限制 merged_by_type，原始记录仍可含其他盘型' },
   { name: 'tags', type: 'boolean', required: false, description: '请求链接级媒体标签，默认 false。GET 使用 true 或 false，POST 使用 JSON 布尔值' },
   { name: 'validity', type: 'string', required: false, description: '默认 all，返回全部链接及其状态。valid_or_unknown 排除失效，valid 仅保留有效' },
